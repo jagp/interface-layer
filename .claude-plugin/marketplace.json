@@ -36,6 +36,18 @@
       "homepage": "https://github.com/jagp/claude-tui-dashboard"
     },
     {
+      "name": "knowledge-hub",
+      "description": "One set of skills for any knowledge hub (a frozen raw/ layer plus a Claude-maintained wiki/ or pages/ layer): setup, filing, weaving, querying, tending, scheduled sync, backfill, contact logs and recording transcripts. Each hub keeps its own paths and rules in .claude/knowledge-hub.md.",
+      "version": "0.1.0",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/jagp/knowledge-hub.git",
+        "ref": "v0.1.0",
+        "sha": "98c58c01546b9f7f784189c6322d23d45e6db1c9"
+      },
+      "homepage": "https://github.com/jagp/knowledge-hub"
+    },
+    {
       "name": "omnilog",
       "description": "Append-only action log for Claude Code: hooks write one ASCII line to .claude/.omnilog/.omnilog.md per tool call, per response (with real token cost), and per subagent finish.",
       "version": "1.1.0",
