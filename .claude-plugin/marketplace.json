@@ -38,12 +38,12 @@
     {
       "name": "knowledge-hub",
       "description": "One set of skills for any knowledge hub (a frozen raw/ layer plus a Claude-maintained wiki/ or pages/ layer): setup, filing, weaving, querying, tending, scheduled sync, backfill, contact logs and recording transcripts. Each hub keeps its own paths and rules in .claude/knowledge-hub.md.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source": {
         "source": "url",
         "url": "https://github.com/jagp/knowledge-hub.git",
-        "ref": "v0.1.0",
-        "sha": "98c58c01546b9f7f784189c6322d23d45e6db1c9"
+        "ref": "v0.1.1",
+        "sha": "04f3c8d9a1f70150af44a557cb33c61721e5c4c4"
       },
       "homepage": "https://github.com/jagp/knowledge-hub"
     },
