@@ -70,6 +70,18 @@
         "sha": "39145284026e52508226a5e9f4c57f9637f4b7a6"
       },
       "homepage": "https://github.com/jagp/truename"
+    },
+    {
+      "name": "xray-mod",
+      "description": "Stare deeply into your contexts: a Claude Code mod that traces every token in the context window to its source, in a pane beside the chat.",
+      "version": "1.0.0",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/jagp/xray-mod.git",
+        "ref": "v1.0.0",
+        "sha": "185128cfa19d0c72bd3710d615b75caa2493a789"
+      },
+      "homepage": "https://github.com/jagp/xray-mod"
     }
   ]
 }

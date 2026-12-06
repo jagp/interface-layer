@@ -16,6 +16,7 @@ The marketplace for my Claude Code plugins.
 | knowledge-hub | 0.1.1 | [jagp/knowledge-hub](https://github.com/jagp/knowledge-hub) |
 | omnilog | 1.1.0 | [jagp/omnilog](https://github.com/jagp/omnilog) |
 | truename | 0.0.2 | [jagp/truename](https://github.com/jagp/truename) |
+| xray-mod | 1.0.0 | [jagp/xray-mod](https://github.com/jagp/xray-mod) |
 
 ## How the catalog works
 
