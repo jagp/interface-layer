@@ -84,8 +84,9 @@ def find_bump(entry):
         return None                                          # relative path or non-GitHub host
     repo, subfolder = located
     latest = max(tags := release_tags(repo), key=version_key, default=None)
-    pinned = source.get("ref", "")
-    if not latest or (RELEASE_TAG.match(pinned) and version_key(latest) <= version_key(pinned)):
+    # What is listed now: the pinned tag, or the entry's version when the pin is something else.
+    pinned = next((tag for tag in (source.get("ref", ""), f"v{entry.get('version', '')}") if RELEASE_TAG.match(tag)), None)
+    if not latest or (pinned and version_key(latest) <= version_key(pinned)):
         return None                                          # already current (never downgrade)
     sha = tags[latest]
     if not on_main(repo, sha):
@@ -105,7 +106,7 @@ def find_bumps(manifest, only=None):
             continue
         try:
             answer = find_bump(entry)
-        except (subprocess.SubprocessError, ValueError) as error:
+        except Exception as error:                           # unreachable, not JSON, not an object, too slow
             answer = "refused", (entry["name"], f"could not read it: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
         if answer:
             found[answer[0]].append(answer[1])
@@ -180,8 +181,8 @@ def main():
         for bump in bumps:
             try:                                   # one stuck bump never blocks the others
                 open_pr(bump, merge=args.merge)
-            except subprocess.CalledProcessError as error:
-                catalog.stuck(bump[0], f"released, but its catalog pull request failed: {(error.stderr or str(error)).strip()[-300:]}")
+            except subprocess.SubprocessError as error:
+                catalog.stuck(bump[0], f"released, but its catalog pull request failed: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
                 failed = True
     return 1 if refusals or failed else 0
 

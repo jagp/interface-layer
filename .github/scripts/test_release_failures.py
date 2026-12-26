@@ -283,6 +283,28 @@ class MergeBack(Base):
         self.world.run_pipeline()
         self.assert_out("alpha", "1.0.1", number)
 
+    def test_a_human_merges_a_hotfix_with_an_old_release_branch_left_on_origin(self):
+        self.world.plugin("alpha")
+        self.world.git("alpha", "branch", "release/1.0.0", "v1.0.0^{commit}")
+        number = self.world.open_release("alpha", "1.0.1", kind="hotfix")
+        self.human_merges("alpha", number)
+        self.world.run_pipeline()
+        self.assertFalse(self.world.tagged("alpha", "1.0.1"), self.world.log)
+        self.assert_one_issue("alpha", "release/1.0.0", "Delete it")
+        self.world.git("alpha", "branch", "-D", "release/1.0.0")
+        self.world.run_pipeline()
+        self.assert_out("alpha", "1.0.1", number)
+
+    def test_a_repo_without_develop_whose_main_moved_on(self):
+        self.world.plugin("alpha", develop=False)
+        number = self.world.open_release("alpha", "1.1.0")
+        self.human_merges("alpha", number)
+        self.push_commit("alpha", "main", "later.txt", "x\n")
+        self.world.run_pipeline(*QUICK)
+        self.assert_out("alpha", "1.1.0", number)
+        self.assertIn("later.txt", self.world.git("alpha", "ls-tree", "--name-only", "main"))
+        self.assertEqual(self.world.open_issues(), [])
+
     def test_a_subfolder_hotfix_while_a_release_is_open(self):
         self.world.plugin("alpha", subfolder="plugins/alpha")
         self.world.open_release("alpha", "1.1.0", isDraft=True)

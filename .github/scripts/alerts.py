@@ -8,7 +8,8 @@ each plugin named there:
   stuck, same reason       say nothing again
   clear                    close the open issue
 A plugin nobody looked at this run (still waiting, or another plugin's run)
-is not in the file, so its issue is left alone. Exit code 1 when GitHub
+is not in the file, so its issue is left alone. When the job failed before
+pipeline.py said anything at all, that gets an issue too. Exit code 1 when GitHub
 refused one of these; the others still go out, and the next run tries again.
 """
 import json
@@ -57,11 +58,14 @@ def update(issue, title, reasons):
 
 def main():
     found = findings(os.environ.get("STUCK_FILE", ""))
+    if not found and os.environ.get("JOB_STATUS") == "failure":
+        found = {"every plugin": ["the pipeline failed before it could look at any plugin"]}
     if not found:
         return 0
     listed = json.loads(catalog.run("gh", "issue", "list", "--state", "open", "--limit", "100",
-                                    "--json", "number,title,body,comments"))
-    issues = {issue["title"]: issue for issue in listed}
+                                    "--json", "number,title,body,comments,author"))
+    # Only the pipeline's own: anyone can open an issue with the same title.
+    issues = {issue["title"]: issue for issue in listed if issue.get("author", {}).get("is_bot", True)}
     failed = False
     for plugin, reasons in found.items():
         title = TITLE.format(plugin)

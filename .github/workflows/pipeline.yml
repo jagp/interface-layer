@@ -91,6 +91,7 @@ jobs:
         if: always() && !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
         run: python3 .github/scripts/alerts.py
       - name: Start another run for the plugins still waiting
         if: always() && steps.move.outputs.again == 'true'
