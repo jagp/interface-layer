@@ -75,34 +75,41 @@ def manifest_version(repo, subfolder, sha):
     return json.loads(gh_api(f"repos/{repo}/contents/{path}?ref={sha}", raw=True)).get("version")
 
 
+def find_bump(entry):
+    """What to do about one catalog entry: ("bump", (name, repo, new_tag, new_sha,
+    version)), ("refused", (name, reason)), or None when there is nothing newer."""
+    name, source = entry["name"], entry.get("source")
+    located = github_repo(source) if isinstance(source, dict) else None
+    if not located:
+        return None                                          # relative path or non-GitHub host
+    repo, subfolder = located
+    latest = max(tags := release_tags(repo), key=version_key, default=None)
+    pinned = source.get("ref", "")
+    if not latest or (RELEASE_TAG.match(pinned) and version_key(latest) <= version_key(pinned)):
+        return None                                          # already current (never downgrade)
+    sha = tags[latest]
+    if not on_main(repo, sha):
+        return "refused", (name, f"{latest} ({sha[:7]}) is not on {repo}@{BASE_BRANCH}")
+    version = manifest_version(repo, subfolder, sha)
+    if version != latest[1:]:
+        return "refused", (name, f"tag {latest} but plugin.json at {sha[:7]} says {version!r}")
+    return "bump", (name, repo, latest, sha, version)
+
+
 def find_bumps(manifest, only=None):
-    """Return (bumps, refusals). A bump is (entry_name, repo, new_tag, new_sha, version)."""
-    bumps, refusals = [], []
+    """(bumps, refusals) over the whole catalog, see find_bump. An entry whose
+    repo or plugin.json can't be read is a refusal, and never stops the others."""
+    found = {"bump": [], "refused": []}
     for entry in manifest["plugins"]:
-        name, source = entry["name"], entry.get("source")
-        if only and name != only:
+        if only and entry["name"] != only:
             continue
-        located = github_repo(source) if isinstance(source, dict) else None
-        if not located:
-            continue                                         # relative path or non-GitHub host
-        repo, subfolder = located
-        tags = release_tags(repo)
-        if not tags:
-            continue
-        latest = max(tags, key=version_key)
-        pinned = source.get("ref", "")
-        if RELEASE_TAG.match(pinned) and version_key(latest) <= version_key(pinned):
-            continue                                         # already current (never downgrade)
-        sha = tags[latest]
-        if not on_main(repo, sha):
-            refusals.append(f"{name}: {latest} ({sha[:7]}) is not on {repo}@{BASE_BRANCH}")
-            continue
-        version = manifest_version(repo, subfolder, sha)
-        if version != latest[1:]:
-            refusals.append(f"{name}: tag {latest} but plugin.json at {sha[:7]} says {version!r}")
-            continue
-        bumps.append((name, repo, latest, sha, version))
-    return bumps, refusals
+        try:
+            answer = find_bump(entry)
+        except (subprocess.SubprocessError, ValueError) as error:
+            answer = "refused", (entry["name"], f"could not read it: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
+        if answer:
+            found[answer[0]].append(answer[1])
+    return found["bump"], found["refused"]
 
 
 def apply_bump(bump):
@@ -135,6 +142,9 @@ def open_pr(bump, merge=False):
     catalog.run("git", "checkout", "-q", "-B", branch, f"origin/{BASE_BRANCH}")
     apply_bump(bump)
     catalog.run("git", "add", str(MANIFEST), str(README))
+    if not catalog.run("git", "status", "--porcelain", "--untracked-files=no").strip():
+        catalog.report(f"{name}: already pinned to {tag} by someone else")
+        return
     catalog.run("git", "commit", "-q", "-m", f"feat: pin {name} to {version}\n\n{repo}@{tag} ({sha}).")
     catalog.run("git", "push", "-q", "--force-with-lease", "origin", branch)
     already_open = catalog.run("gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--jq", "length").strip()
@@ -161,8 +171,8 @@ def main():
     # catalog.report: each line also lands in the GitHub Actions run summary.
     for name, repo, tag, sha, version in bumps:
         catalog.report(f"bump  {name}: -> {version} ({repo}@{tag}, {sha})")
-    for reason in refusals:
-        catalog.report(f"REFUSED  {reason}")
+    for name, reason in refusals:
+        catalog.stuck(name, f"the catalog can't list the new release: {reason}")
     if not bumps and not refusals:
         catalog.report("all pins current")
     failed = False
@@ -171,7 +181,7 @@ def main():
             try:                                   # one stuck bump never blocks the others
                 open_pr(bump, merge=args.merge)
             except subprocess.CalledProcessError as error:
-                catalog.report(f"{bump[0]}: bump PR failed — {(error.stderr or str(error)).strip()[-300:]}")
+                catalog.stuck(bump[0], f"released, but its catalog pull request failed: {(error.stderr or str(error)).strip()[-300:]}")
                 failed = True
     return 1 if refusals or failed else 0
 

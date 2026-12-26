@@ -8,6 +8,7 @@
   github_repo(source) where a GitHub-hosted plugin lives: (owner/repo, subfolder)
   report(line)        print one result line, and add it to the GitHub Actions
                       run summary when running there
+  stuck / clear       tell alerts.py which plugins need a human, and which don't
 """
 import json
 import os
@@ -17,12 +18,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / ".claude-plugin" / "marketplace.json"
+TIMEOUT = 300                     # seconds for any one command: a hung one must not hold the run
 
 
-def run(*args, capture=True, check=True, cwd=ROOT, env=None):
-    """Run a command in <cwd>; return its stdout as text (empty if not captured)."""
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=capture, check=check, env=env)
-    return result.stdout if capture else ""
+def run(*args, check=True, cwd=ROOT, env=None):
+    """Run a command in <cwd>; return its stdout as text."""
+    result = subprocess.run(args, cwd=cwd, capture_output=True, check=check, env=env, timeout=TIMEOUT,
+                            encoding="utf-8", errors="replace")
+    return result.stdout
 
 
 def run_status(*args, cwd=ROOT, env=None):
@@ -31,7 +34,11 @@ def run_status(*args, cwd=ROOT, env=None):
     For scripts whose exit code is the answer (finish-release.sh exits 2 on a
     refusal, 3 on a conflict), where run()'s raise-on-failure would hide it.
     """
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, env=env)
+    try:
+        result = subprocess.run(args, cwd=cwd, capture_output=True, env=env, timeout=TIMEOUT,
+                                encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        return 124, f"no answer after {TIMEOUT} seconds"
     return result.returncode, result.stdout + result.stderr
 
 
@@ -65,3 +72,23 @@ def report(line):
     if summary:
         with open(summary, "a", encoding="utf-8") as handle:
             handle.write(f"- {line}\n")
+
+
+def note(**entry):
+    """Append one line to STUCK_FILE, which alerts.py reads at the end of the run."""
+    path = os.environ.get("STUCK_FILE")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+
+
+def stuck(plugin, reason):
+    """<plugin>'s release can't go on without a human: alerts.py opens an issue."""
+    report(f"{plugin}: STUCK — {reason}")
+    print(f"::warning::{plugin}: {' '.join(reason.split())}", flush=True)
+    note(plugin=plugin, stuck=reason)
+
+
+def clear(plugin):
+    """<plugin> was looked at and nothing is in the way: alerts.py closes its issue."""
+    note(plugin=plugin)

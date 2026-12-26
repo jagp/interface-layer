@@ -10,5 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unit tests
+      # The release tests run the real gitflow scripts, at the version the
+      # pipeline itself would use: the one this catalog pins.
+      - name: Read the pinned gitflow plugin
+        id: gitflow
+        run: |
+          sha="$(jq -r '.plugins[] | select(.name == "cc-gitflow-regulator") | .source.sha' .claude-plugin/marketplace.json)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: jagp/cc-gitflow-regulator
+          ref: ${{ steps.gitflow.outputs.sha }}
+          path: gitflow
+      - name: Tests
+        env:
+          GITFLOW_DIR: ${{ github.workspace }}/gitflow
         run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
