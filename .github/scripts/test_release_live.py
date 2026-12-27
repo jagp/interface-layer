@@ -4,9 +4,13 @@ a key without write access, answers that lag behind a push. See test_releases.py
 import json
 import os
 import shutil
+import threading
 import time
 import unittest
+from unittest import mock
 
+import catalog
+import pipeline
 import test_releases
 from testing.world import PENDING
 
@@ -126,24 +130,56 @@ class LiveGitHub(unittest.TestCase):
     def merge_by_hand(self, name, version):
         self.world.sh("gh", "pr", "merge", f"release/{version}", "--repo", f"jagp/{name}", "--merge")
 
-    def test_a_merge_taken_back_off_main_is_never_tagged(self):
-        for undo in (["git", "reset", "-q", "--hard", "HEAD^1"], ["git", "revert", "--no-edit", "-m", "1", "HEAD"]):
-            name = undo[1]
-            with self.subTest(name):
-                self.world.plugin(name)
-                self.world.open_release(name, "1.1.0")
-                self.merge_by_hand(name, "1.1.0")
-                self.commit_on(name, "main", *undo)
-                if self.world.catalog.exists():
-                    shutil.rmtree(self.world.catalog)
-                    shutil.rmtree(self.world.bare("interface-layer"))
-                self.world.run_pipeline()
-                self.assertFalse(self.world.tagged(name, "1.1.0"), self.world.log)
-                self.assert_alert(name, "before it was tagged", "higher version")
-                self.world.git(name, "update-ref", "refs/heads/develop", self.world.git(name, "rev-parse", "main"))
-                self.world.open_release(name, "1.2.0")
-                self.world.run_pipeline()
-                self.assert_released(name, "1.2.0")
+    def take_back(self, *undo):
+        """alpha 1.1.0 is merged by hand and then taken back, before the pipeline sees it."""
+        self.world.plugin("alpha")
+        self.commit_on("alpha", "develop", "bash", "-c", "echo work > work.txt; git add work.txt; git commit -qm 'feat: work'")
+        self.world.open_release("alpha", "1.1.0")
+        self.merge_by_hand("alpha", "1.1.0")
+        self.commit_on("alpha", "main", *undo)
+        self.world.run_pipeline()
+        self.assertFalse(self.world.tagged("alpha", "1.1.0"), self.world.log)
+
+    REVERT = ("git", "revert", "--no-edit", "-m", "1", "HEAD")
+    RESET = ("git", "reset", "-q", "--hard", "HEAD^1")
+
+    def test_a_merge_taken_off_main_is_never_tagged_and_the_next_release_goes_out(self):
+        self.take_back(*self.RESET)
+        self.assert_alert("alpha", "taken off main", "higher version")
+        self.world.open_release("alpha", "1.2.0")
+        self.world.run_pipeline()
+        self.assert_released("alpha", "1.2.0")
+
+    def test_a_revert_that_is_reverted_goes_out(self):
+        self.take_back(*self.REVERT)
+        self.assert_alert("alpha", "reverted on main", "revert that revert")
+        self.commit_on("alpha", "main", "git", "revert", "--no-edit", "HEAD")
+        self.world.run_pipeline()
+        self.assert_released("alpha", "1.1.0")
+
+    def test_a_release_that_would_lose_reverted_files_is_not_merged(self):
+        self.take_back(*self.REVERT)
+        n = self.world.open_release("alpha", "1.2.0")
+        self.world.run_pipeline()
+        self.assertEqual(self.world.state()["prs"]["jagp/alpha"][n - 1]["state"], "OPEN")
+        said = json.dumps(self.world.open_issues())
+        self.assertIn("work.txt", said)
+        self.commit_on("alpha", "main", "git", "revert", "--no-edit", "HEAD")
+        self.world.run_pipeline()                    # 1.1.0 goes out after all; 1.2.0 now conflicts on the version
+        self.assertTrue(self.world.tagged("alpha", "1.1.0"), self.world.log)
+        self.assertIn("work.txt", self.world.git("alpha", "ls-tree", "--name-only", "v1.1.0"))
+        self.assertFalse(self.world.tagged("alpha", "1.2.0"))
+
+    def test_a_hotfix_after_a_release_was_taken_off_main_never_misses_develop(self):
+        self.take_back(*self.RESET)
+        self.world.open_release("alpha", "1.0.1", kind="hotfix")
+        self.world.run_pipeline()
+        self.assertFalse(self.world.tagged("alpha", "1.0.1"))
+        self.assertIn("instead of into develop", json.dumps(self.world.open_issues()))
+        self.world.git("alpha", "update-ref", "-d", "refs/heads/release/1.1.0")
+        self.world.run_pipeline()
+        self.assertTrue(self.world.tagged("alpha", "1.0.1"), self.world.log)
+        self.assertTrue(self.world.contains("alpha", "develop", "v1.0.1"))
 
     def leftover_catalog_pr(self, by=None):
         """A catalog PR that a run opened and never merged."""
@@ -329,6 +365,35 @@ class LiveGitHub(unittest.TestCase):
         self.world.open_pr("alpha", "release/next", "main", isDraft=True)
         self.world.run_pipeline()
         self.assertEqual(self.world.open_issues(), [])
+
+
+class Watch(unittest.TestCase):
+    """pipeline.watch() alone, with looks that take as long as the test says."""
+    def watch(self, looks, patience=3):
+        repos = [pipeline.Repo(f"jagp/{name}", [name]) for name in looks]
+        def look_at(repo, *_):
+            seconds, visit = looks[repo.plugin].pop(0) if len(looks[repo.plugin]) > 1 else looks[repo.plugin][0]
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not stopped.is_set():
+                time.sleep(0.01)
+            return visit
+        stopped = threading.Event()
+        args = pipeline.arguments(["--poll", "0.05", "--sweep", "0.3", "--patience", str(patience), "--overdue", "9"])
+        with mock.patch.object(pipeline, "look_at", look_at), mock.patch.object(pipeline, "GRACE", 0.5), \
+             mock.patch.object(catalog, "stop_commands", stopped.set), mock.patch.object(catalog, "report"):
+            return pipeline.watch(repos, args)
+
+    def test_an_idle_repo_that_is_cut_off_is_carried_on(self):
+        waits, out = pipeline.Visit(waiting=["x"]), pipeline.Visit(finished=True)
+        visits, looking, _ = self.watch({"alpha": [(0, pipeline.Visit()), (9, pipeline.Visit())], "beta": [(0.6, waits), (0, out)]})
+        self.assertEqual([repo.plugin for repo in looking], ["alpha"])
+        self.assertTrue(visits["jagp/alpha"].waiting)
+
+    def test_something_new_in_the_last_look_is_waited_for(self):
+        waits, red, out = pipeline.Visit(waiting=["x"]), pipeline.Visit(stuck=["red"]), pipeline.Visit(finished=True)
+        visits, looking, _ = self.watch({"alpha": [(0, pipeline.Visit()), (0.3, waits), (0, out)], "beta": [(0.4, waits), (0, red)]})
+        self.assertTrue(visits["jagp/alpha"].finished)
+        self.assertEqual(looking, [])
 
 
 if __name__ == "__main__":

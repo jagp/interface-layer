@@ -85,6 +85,7 @@ class Visit:
     green: dict = field(default_factory=dict)     # PR number -> (head, how many checks), all passed
     unchecked: dict = field(default_factory=dict) # PR number -> (head, since when), no check has started
     withdrawn: list = field(default_factory=list) # merged, then taken back by a human
+    reverted: bool = False                        # ... at least one of them with a revert on main
     blocked: dict = field(default_factory=dict)   # PR number -> (head, since when), main's rules refuse it
     finished: bool = False                        # a release went all the way out
     failed: bool = False                          # something unexpected went wrong
@@ -168,14 +169,19 @@ def version_problem(repo, version, sha):
 
 def release_branches(repo):
     """(open, leftover) release/* branches on origin. A leftover is finished, or was
-    given up: main holds it, or its version is no newer than the last release."""
+    given up: main holds it, its version is no newer than the last release, or its PR
+    was merged (and perhaps taken back since) and no new one is open."""
     listing = catalog.run("git", "ls-remote", "--heads", f"https://github.com/{repo.name}.git", "refs/heads/release/*")
+    heads = {pr["headRefName"] for pr in json.loads(catalog.run(
+        "gh", "pr", "list", "--repo", repo.name, "--state", "open", "--limit", MANY, "--json", "headRefName,isCrossRepository"))
+        if not pr.get("isCrossRepository")}
+    merged = {pr["headRefName"] for pr in merged_releases(repo)} - heads
     newest, still_open, leftover = bump_pins.version_key(newest_release(repo)), set(), set()
     for line in listing.splitlines():
         sha, ref = line.split("\t")
         name = ref.removeprefix("refs/heads/")
         match = VERSION_BRANCH.match(name)
-        old = (match and bump_pins.version_key(f"v{match.group(2)}") <= newest) or bump_pins.on_main(repo.name, sha)
+        old = (match and bump_pins.version_key(f"v{match.group(2)}") <= newest) or name in merged or bump_pins.on_main(repo.name, sha)
         (leftover if old else still_open).add(name)
     return still_open, leftover
 
@@ -186,7 +192,7 @@ def hotfix_problem(repo):
     would never reach develop."""
     still_open, leftover = release_branches(repo)
     if leftover and not still_open:
-        return (f"{', '.join(sorted(leftover))} is an old release branch still on origin, and the fix would be merged back "
+        return (f"{', '.join(sorted(leftover))} is a release branch that is finished or was given up, but it is still on origin, and the fix would be merged back "
                 "there instead of into develop. Delete it on GitHub")
     return None
 
@@ -265,6 +271,8 @@ def merge_move_prs(repo, dry_run, visit, before, overdue_after):
             problem = version_problem(repo, version, state["headRefOid"]) or (kind == "hotfix" and hotfix_problem(repo))
             if bump_pins.version_key(f"v{version}") <= bump_pins.version_key(newest):
                 problem = f"{version} is not newer than {newest}, which is already released"
+            if not problem and visit.reverted:
+                problem = loses_on_merge(repo, number, state["headRefOid"])
             if problem:
                 visit.stuck.append(f"{about}: {problem}")
                 continue
@@ -359,11 +367,37 @@ def prepare_clone(repo, clone, release):
 
 
 def taken_back(clone, release):
-    """True when a human took this release's merge back off main, or reverted it there."""
+    """How a human took this release's merge back: "taken off", "reverted", or "" when
+    it still stands (also when the revert was itself reverted)."""
     if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", release["merge"], f"origin/{PRODUCTION}")[0] != 0:
-        return True
-    return bool(catalog.run("git", "-C", clone, "log", "--fixed-strings", f"--grep=This reverts commit {release['merge']}",
-                            "--format=%H", f"{release['merge']}..origin/{PRODUCTION}").strip())
+        return "taken off"
+
+    def reverts(commit):
+        return catalog.run("git", "-C", clone, "log", "--fixed-strings", f"--grep=This reverts commit {commit}",
+                           "--format=%H", f"{commit}..origin/{PRODUCTION}").split()
+    return "reverted" if any(not reverts(revert) for revert in reverts(release["merge"])) else ""
+
+
+def lost_files(clone, head, merged):
+    """The files that come out differently in <merged> than in the release <head>. After
+    a revert on main, git takes the reverted work for merged already and leaves it out."""
+    return catalog.run("git", "-C", clone, "diff", "--name-only", head, merged).split("\n")[:-1]
+
+
+def lost_problem(files):
+    shown = ", ".join(files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
+    return (f"an earlier release was reverted on {PRODUCTION}, so these files would be missing or old in this one: {shown}. "
+            f"Revert that revert on {PRODUCTION} first, or take the same work out of this release too")
+
+
+def loses_on_merge(repo, number, head):
+    """lost_problem() of merging PR <number> into main now, or None. A conflict is GitHub's to report."""
+    with tempfile.TemporaryDirectory(prefix=f"look-{repo.plugin}-") as clone:
+        catalog.run("git", "clone", "-q", "--no-checkout", f"https://github.com/{repo.name}.git", clone)
+        catalog.run("git", "-C", clone, "fetch", "-q", "origin", f"refs/pull/{number}/head")
+        code, tree = catalog.run_status("git", "-C", clone, "merge-tree", "--write-tree", f"origin/{PRODUCTION}", head)
+        files = lost_files(clone, head, tree.split()[0]) if code == 0 else []
+        return lost_problem(files) if files else None
 
 
 def finish_release(repo, release, gitflow_dir, dry_run, visit):
@@ -399,10 +433,13 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
                            ("user.email", "41898282+github-actions[bot]@users.noreply.github.com"),
                            ("gitflow.testCommand", "true")):
             catalog.run("git", "-C", clone, "config", key, value)
-        if taken_back(clone, release):
-            visit.withdrawn.append(f"{branch}: #{release['number']} was merged, then taken off or reverted on {PRODUCTION} before it "
-                                   "was tagged. Nothing was released. To ship it after all, open a release with a higher version; "
-                                   "that one is not held up, and closes this issue")
+        how = taken_back(clone, release)
+        if how:
+            visit.reverted = visit.reverted or how == "reverted"
+            way_out = (f"revert that revert on {PRODUCTION}, and it goes out" if how == "reverted" else
+                       "open a release with a higher version; it is not held up, and closes this issue")
+            visit.withdrawn.append(f"{branch}: #{release['number']} was merged, then {how} {'on ' if how == 'reverted' else ''}{PRODUCTION} "
+                                   f"before it was tagged. Nothing was released. To ship it after all, {way_out}")
             return False
         back_into_main = prepare_clone(repo, clone, release) == {PRODUCTION}
         if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", branch, PRODUCTION)[0] != 0:
@@ -410,6 +447,9 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
                                f"can't be tagged. Merge {branch} into {PRODUCTION} with a merge commit by hand, then tag it")
             return False
         problem = version_problem(repo, version, release["merge"]) or (kind == "hotfix" and hotfix_problem(repo))
+        if not problem and visit.reverted:
+            files = lost_files(clone, release["headRefOid"], release["merge"])
+            problem = files and lost_problem(files)
         if problem:
             visit.stuck.append(f"{branch} is merged but not tagged: {problem}")
             return False
@@ -649,14 +689,17 @@ def watch(repos, args):
             released = any(visit.finished for visit in visits.values())
             out_of_time = time.monotonic() - started >= args.patience
             if released or out_of_time or not (running if args.dry_run else looking):
-                break
-        take_in(wait(running, timeout=GRACE).done)
+                take_in(wait(running, timeout=GRACE).done)
+                # Such a last look can find something new to wait for.
+                if args.dry_run or running or released or out_of_time or not looking:
+                    break
         if running:
             catalog.stop_commands()
             wait(running)
-            for repo in running.values():
-                if repo.name in looking:
-                    visits[repo.name] = Visit(waiting=["GitHub did not answer in time"], failed=True, unreadable=True)
+            for repo in running.values():                        # also one that was idle: who knows what it had begun
+                looking.add(repo.name)
+                visits[repo.name] = Visit(waiting=["GitHub did not answer in time"], failed=True, unreadable=True,
+                                          finished=visits.get(repo.name, Visit()).finished)
     return visits, [repo for repo in repos if repo.name in looking], out_of_time
 
 
