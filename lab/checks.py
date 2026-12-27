@@ -43,12 +43,19 @@ def syntax_error(path, env):
     return done.stderr.strip()[-600:] if done.returncode else None
 
 
+def is_own(parts):
+    """True for a file Claude Code reads for this plugin. A repository often holds other
+    plugins or other tools' folders deeper down; their paths start from another root."""
+    if parts[-1] in (".mcp.json", ".lsp.json") and len(parts) == 1 or parts == (".claude-plugin", "plugin.json"):
+        return True
+    return len(parts) == 2 and parts[0] == "hooks" and parts[1] == "hooks.json" or parts[0] in ("commands", "skills", "agents") and parts[-1].endswith(".md")
+
+
 def referenced(root):
     """Every file named through ${CLAUDE_PLUGIN_ROOT}, with the file that names it."""
     for path in root.rglob("*"):
-        if path.suffix.lower() not in (".json", ".md") or not path.is_file() or SKIP & set(path.relative_to(root).parts):
-            continue
-        if path.name.upper().startswith(("README", "CHANGELOG", "CLAUDE")):
+        parts = path.relative_to(root).parts
+        if not is_own(parts) or not path.is_file() or path.name.upper().startswith(("README", "CHANGELOG", "CLAUDE")):
             continue
         for match in ROOT_REF.finditer(path.read_text("utf-8", "replace")):
             yield path, match[1].replace("\\", "/").lstrip("/")
@@ -62,10 +69,12 @@ def check_folder(root, env):
             seen.add((kind, file, detail))
             found.append({"kind": kind, "file": file, "detail": detail})
 
+    wired_files = set()
     for source, target in referenced(root):
         name = source.relative_to(root).as_posix()
         target = target.rstrip(".")
         wired = source.suffix == ".json"
+        wired_files.add(target)
         if not (root / target).exists():
             add("missing_file" if wired else "missing_file_in_text", name, target)
         elif wired and target.endswith(".sh") and (root / target).read_bytes()[:200].split(b"\n")[0].endswith(b"\r"):
@@ -78,9 +87,11 @@ def check_folder(root, env):
         count += 1
         if count > MAX_FILES:
             break
-        if path.suffix == ".json" and not (len(parts) <= 2 and path.name in ("plugin.json", "hooks.json", ".mcp.json", ".lsp.json")):
+        if path.suffix == ".json" and not is_own(parts):
             continue
         error = syntax_error(path, env)
         if error:
-            add("does_not_parse", path.relative_to(root).as_posix(), error)
+            used = path.suffix == ".json" or path.relative_to(root).as_posix() in wired_files or parts[0] in ("hooks", "skills", "scripts", "commands")
+            newer = "multiple exception types must be parenthesized" in error      # fine from Python 3.14 on
+            add("does_not_parse" if used and not newer else "does_not_parse_here", path.relative_to(root).as_posix(), error)
     return found

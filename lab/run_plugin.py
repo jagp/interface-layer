@@ -11,6 +11,7 @@ The environment handed to the plugin is an allowlist, so no token or key of the
 machine reaches it.
 """
 import argparse
+import importlib.util
 import json
 import os
 import platform
@@ -57,15 +58,17 @@ def clean_env(home, base_url):
     return env
 
 
-def run(args, cwd, env, timeout):
+def run(args, cwd, env, timeout, stdin=None):
     """Run to completion or kill the whole process tree. Output goes through files,
     because a leftover background child would hold a pipe open forever."""
     exe = shutil.which(args[0], path=env.get("PATH")) or args[0]
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as fed:
+        fed.write((stdin or "").encode())
+        fed.seek(0)
         start = time.time()
         extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
         try:
-            proc = subprocess.Popen([exe, *args[1:]], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **extra)
+            proc = subprocess.Popen([exe, *args[1:]], cwd=cwd, env=env, stdin=fed, stdout=out, stderr=err, **extra)
         except OSError as error:
             return {"exit": None, "out": "", "err": str(error), "ms": 0, "timed_out": False}
         timed_out = False
@@ -196,6 +199,62 @@ def install(spec, home, env):
             "message": tail(report.get("message") or done["out"] + done["err"]), "path": path}
 
 
+class Context:
+    """What a behaviour check gets: the installed plugin and ways to use it."""
+
+    def __init__(self, root, home, env, system):
+        self.root, self.home, self.env, self.system = Path(root), home, env, system
+        self.count = 0
+
+    def folder(self, name="work", git=False):
+        """A fresh empty folder; with git=True, a repository on main with one commit."""
+        self.count += 1
+        path = self.home / f"{name}-{self.count}"
+        path.mkdir(parents=True)
+        if git:
+            for command in (["init", "-q", "-b", "main"], ["config", "user.email", "lab@example.invalid"], ["config", "user.name", "Lab"],
+                            ["commit", "-q", "--allow-empty", "-m", "start"]):
+                self.run(["git", *command], path)
+        return path
+
+    def run(self, args, cwd, timeout=60, stdin=None, env=None):
+        """Run a program; returns {"exit", "out", "err", "ms", "timed_out"}. stdin is text or None."""
+        return run([str(a) for a in args], cwd, {**self.env, **(env or {})}, timeout, stdin)
+
+    def session(self, steps, cwd, prompt="run the script", timeout=120, more=()):
+        """One real Claude Code session in cwd whose model performs steps: [(tool, input), ...]."""
+        self.count += 1
+        script = fake_model.Script(steps)
+        server, url = fake_model.serve(script)
+        logs = self.home / "logs"
+        logs.mkdir(exist_ok=True)
+        try:
+            return session(f"{fake_model.MAIN_MARK} {prompt}", cwd, {**self.env, "ANTHROPIC_BASE_URL": url}, logs, f"behaviour-{self.count}", timeout, more)
+        finally:
+            server.shutdown()
+
+
+def behaviour(name, root, home, env, system):
+    """Results of lab/scenarios/<plugin>.py, if there is one: [{"check", "ok", "detail"}]."""
+    path = Path(__file__).parent / "scenarios" / (name.replace("-", "_") + ".py")
+    if not path.exists():
+        return None
+    found = importlib.util.spec_from_file_location("scenario", path)
+    module = importlib.util.module_from_spec(found)
+    found.loader.exec_module(module)
+    home.mkdir(parents=True, exist_ok=True)
+    results = []
+    for check in module.CHECKS:
+        start = time.time()
+        try:
+            problem = check(Context(root, home / check.__name__, env, system))     # None or "" means fine
+        except Exception as error:
+            problem = f"the check itself stopped: {error!r}"
+        results.append({"check": (check.__doc__ or check.__name__).strip().split("\n")[0], "id": check.__name__, "ok": not problem,
+                        "detail": tail(str(problem or "")), "ms": int((time.time() - start) * 1000)})
+    return results
+
+
 def run_one(spec, home, timeout=180):
     home, started = Path(home).resolve(), time.time()
     home.mkdir(parents=True, exist_ok=True)
@@ -229,6 +288,8 @@ def run_one(spec, home, timeout=180):
         for index, command in enumerate(own[:MAX_COMMANDS]):
             one = session("/" + command, work, env, logs, f"command-{index}", 60)
             record["sessions"].append({k: one[k] for k in ("name", "prompt", "exit", "timed_out", "ms", "stderr", "result")})
+        if root:
+            record["behaviour"] = behaviour(spec["name"], root, home / "behaviour", env, record["os"])
         record["left_behind"] = sorted(str(p.relative_to(work)) for p in work.rglob("*") if ".git" not in p.parts and p.is_file())[:60]
     server.shutdown()
     record["seconds"] = round(time.time() - started, 1)

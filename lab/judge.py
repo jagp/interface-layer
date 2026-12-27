@@ -101,6 +101,8 @@ def judge(record):
     for item in record.get("checks") or []:
         if item["kind"] == "missing_file_in_text":
             out["notes"].append(f"{item['file']} mentions {item['detail']}, which is not in the plugin")
+        elif item["kind"] == "does_not_parse_here":
+            out["notes"].append(f"{item['file']} does not parse here (newer Python only, or a file the plugin may not use)")
         else:
             out["failures"].append(failure(item["kind"], item["file"], item["detail"]))
     sessions = {s["name"]: s for s in record["sessions"]}
@@ -138,6 +140,10 @@ def judge(record):
                 out["untested"].append({"where": one["prompt"], "why": "needs an account or key"})
             else:
                 out["failures"].append(failure("command_failed", one["prompt"], text, program=missing_program(text)))
+    for item in record.get("behaviour") or []:
+        if not item["ok"]:
+            out["failures"].append(failure("wrong_behaviour", item["check"], item["detail"]))
+    out["behaviour_checks"] = len(record.get("behaviour") or [])
     for item in out["failures"]:
         program = (item.get("program") or "").strip("\"'").lower()
         if program:
