@@ -7,6 +7,8 @@ Other people's plugins are refused until lab/APPROVED exists, which records the
 owner's yes. Plugins in this repository's own catalog need no such file.
 """
 import argparse
+import base64
+import gzip
 import json
 import subprocess
 import sys
@@ -42,11 +44,16 @@ def lab_works(folder):
 
 
 def seal(data, out, name):
-    plain = out / f"{name}.json"
-    plain.write_text(json.dumps(data), encoding="utf-8")
+    """Encrypt to results-key.pem and print it, in lines short enough for a build log.
+    Only the holder of the private key can read the result."""
+    plain, sealed = out / f"{name}.gz", out / f"{name}.sealed"
+    plain.write_bytes(gzip.compress(json.dumps(data).encode()))
     subprocess.run(["openssl", "smime", "-encrypt", "-binary", "-aes256", "-outform", "DER", "-in", str(plain),
-                    "-out", str(out / f"{name}.sealed"), str(HERE / "results-key.pem")], check=True)
+                    "-out", str(sealed), str(HERE / "results-key.pem")], check=True)
     plain.unlink()
+    text = base64.b64encode(sealed.read_bytes()).decode()
+    for start in range(0, len(text), 3000):
+        print(f"SEALED {text[start:start + 3000]}")
 
 
 def main():
