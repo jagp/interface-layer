@@ -13,7 +13,7 @@ class OpenPr(unittest.TestCase):
         calls = []
         def fake_run(*args, **kwargs):
             calls.append(args)
-            return "0" if args[:3] == ("gh", "pr", "list") else ""
+            return {"list": "0", "--porcelain": " M README.md"}.get(args[2], "")
         with mock.patch.object(catalog, "run", fake_run), mock.patch.object(bump_pins, "apply_bump"):
             bump_pins.open_pr(BUMP, merge=merge)
         return calls

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""A stand-in for GitHub's `gh`, for tests: acts on local bare repos.
+
+World folder (env FAKE_GITHUB):
+  <owner>/<repo>.git    a bare repo: what GitHub would hold
+  state.json            {"prs": {repo: [pr, ...]}, "issues": [...], "releases": {repo: [tag]},
+                         "refuse": {"<subcommand>": "message"}}
+A PR's checks may be a list of steps: each `pr view` moves to the next one, so
+a test can say "pending twice, then green". Only the calls the catalog scripts
+and the gitflow scripts make are supported; anything else exits 64.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+WORLD = Path(os.environ["FAKE_GITHUB"])
+HOME_REPO = "jagp/interface-layer"
+args = sys.argv[1:]
+
+
+def git(repo, *command, check=True):
+    done = subprocess.run(["git", "--git-dir", str(WORLD / f"{repo}.git"), *command],
+                          text=True, capture_output=True)
+    if check and done.returncode:
+        die(done.stderr)
+    return done.stdout.strip()
+
+
+def die(message, code=1):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def option(name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def current_repo():
+    """gh's own rule: --repo, else the origin remote of the folder we are in."""
+    if option("--repo") or option("-R"):
+        return option("--repo") or option("-R")
+    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], text=True, capture_output=True).stdout.strip()
+    return "/".join(url.removesuffix(".git").split("/")[-2:])
+
+
+def show(value):
+    """Print as --json would; --jq supports the three filters the scripts use."""
+    jq = option("--jq")
+    if jq == "length":
+        print(len(value))
+    elif jq == ".[0].url":
+        print(value[0]["url"] if value else "")
+    elif jq is None:
+        print(json.dumps(value))
+    else:
+        die(f"fake gh: unsupported --jq {jq}", 64)
+
+
+lock = open(WORLD / "lock", "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+state = json.loads((WORLD / "state.json").read_text())
+command = " ".join(args[:2])
+with open(WORLD / "calls.log", "a") as log:
+    log.write(json.dumps(args) + "\n")
+if command in state.get("refuse", {}):
+    die(state["refuse"][command])
+
+
+def once(kind, key):
+    """Take the next one-shot entry ; saved at once, as die() does not save."""
+    queue = state.get(kind, {}).get(key)
+    if not queue:
+        return None
+    entry = queue.pop(0)
+    (WORLD / "state.json").write_text(json.dumps(state, indent=1))
+    return entry
+
+
+# "refuse_next": {command: [message, ...]}      fail the next calls, then work again
+# "before": {"<command> <owner/repo>": [shell]} something else happens on GitHub just before this call
+refusal = once("refuse_next", command)
+if refusal:
+    die(refusal)
+meanwhile = once("before", f"{command} {current_repo()}" if args[0] == "pr" else command)
+if meanwhile:
+    done = subprocess.run(["bash", "-ec", meanwhile], text=True, capture_output=True)
+    if done.returncode:
+        die(f"fake gh: 'before' script failed: {done.stderr}", 64)
+# Real gh: a repo that is gone (or not visible to the token) is an error, never an empty list.
+if args[0] == "pr" and not (WORLD / f"{current_repo()}.git").exists():
+    die(f"GraphQL: Could not resolve to a Repository with the name '{current_repo()}'. (repository)")
+
+
+def prs(repo):
+    return state["prs"].setdefault(repo, [])
+
+
+def find_pr(repo, key):
+    for item in reversed(prs(repo)):
+        if key in (str(item["number"]), item["headRefName"]):
+            return item
+    die(f"no pull requests found for {key}")
+
+
+def head_of(repo, item):
+    """An open PR follows its branch; a merged one keeps its last head."""
+    tip = git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{item['headRefName']}", check=False)
+    if item["state"] == "OPEN" and tip:
+        item["headRefOid"] = tip
+        git(repo, "update-ref", f"refs/pull/{item['number']}/head", tip)
+    return item["headRefOid"]
+
+
+def merge(repo, item, message):
+    base, head = f"refs/heads/{item['baseRefName']}", head_of(repo, item)
+    before = git(repo, "rev-parse", base)
+    tree = subprocess.run(["git", "--git-dir", str(WORLD / f"{repo}.git"), "merge-tree", "--write-tree", before, head],
+                          text=True, capture_output=True)
+    if tree.returncode:
+        die("Pull request is not mergeable: the merge commit cannot be cleanly created")
+    commit = git(repo, "-c", "user.name=GitHub", "-c", "user.email=noreply@github.com", "commit-tree",
+                 tree.stdout.split()[0], "-p", before, "-p", head, "-m", message)
+    git(repo, "update-ref", base, commit, before)
+    item.update(state="MERGED", mergeCommit={"oid": commit}, mergedAt=datetime.now(timezone.utc).isoformat())
+
+
+if command == "auth status" or command == "auth setup-git":
+    pass
+elif command == "pr list":
+    repo, wanted = current_repo(), option("--state", "open").upper()
+    found = [p for p in reversed(prs(repo)) if p["state"] == wanted
+             and option("--base") in (None, p["baseRefName"]) and option("--head") in (None, p["headRefName"])]
+    for item in found:
+        head_of(repo, item)
+    show(found[:int(option("--limit", "30"))])
+elif command == "pr view":
+    repo = current_repo()
+    item = find_pr(repo, args[2])
+    head_of(repo, item)
+    steps = item.setdefault("checks", [[]])
+    view = dict(item, statusCheckRollup=steps[0], mergeable=item.get("mergeable", "MERGEABLE"), isDraft=item.get("isDraft", False))
+    if len(steps) > 1:
+        steps.pop(0)
+    show(view)
+elif command == "pr create":
+    repo = current_repo()
+    number = len(prs(repo)) + 1
+    item = {"number": number, "headRefName": option("--head"), "baseRefName": option("--base"), "state": "OPEN",
+            "isCrossRepository": False, "title": option("--title"), "url": f"https://github.com/{repo}/pull/{number}",
+            "checks": state.get("new_pr_checks", [[]])}
+    prs(repo).append(item)
+    head_of(repo, item)
+    print(item["url"])
+elif command == "pr merge":
+    repo = current_repo()
+    item = find_pr(repo, args[2])
+    if "--merge" not in args:
+        die("fake gh: only merge commits are expected", 64)
+    expected = option("--match-head-commit")
+    if expected and expected != head_of(repo, item):
+        die("GraphQL: Head branch was modified. Review and try the merge again.")
+    merge(repo, item, f"Merge pull request #{item['number']} from {repo.split('/')[0]}/{item['headRefName']}")
+    if "--delete-branch" in args or item.get("deleteBranchOnMerge"):
+        git(repo, "update-ref", "-d", f"refs/heads/{item['headRefName']}")
+elif command == "release create":
+    repo = current_repo()
+    git(repo, "rev-parse", "--verify", f"refs/tags/{args[2]}")
+    state.setdefault("releases", {}).setdefault(repo, []).append(args[2])
+elif command == "release view":
+    if args[2] not in state.get("releases", {}).get(current_repo(), []):
+        die("release not found")
+elif command == "issue list":
+    show([i for i in state["issues"] if i["state"] == "OPEN"])
+elif command == "issue create":
+    number = len(state["issues"]) + 1
+    state["issues"].append({"number": number, "title": option("--title"), "body": option("--body"), "state": "OPEN", "comments": []})
+    print(f"https://github.com/{HOME_REPO}/issues/{number}")
+elif command in ("issue comment", "issue close"):
+    issue = next(i for i in state["issues"] if str(i["number"]) == args[2])
+    text = option("--body") or option("--comment")
+    if text:
+        issue["comments"].append(text)
+    if command == "issue close":
+        issue["state"] = "CLOSED"
+elif args[0] == "api":
+    path = args[1]
+    _, owner, name, kind, rest = path.split("/", 4)
+    repo = f"{owner}/{name}"
+    if kind == "compare":
+        base, head = rest.split("...")
+        ahead = git(repo, "rev-list", "--count", f"{base}..{head}")
+        behind = git(repo, "rev-list", "--count", f"{head}..{base}")
+        status = {(False, False): "identical", (False, True): "behind", (True, False): "ahead"}.get((ahead != "0", behind != "0"), "diverged")
+        print(json.dumps({"status": status}))
+    elif kind == "contents":
+        file, ref = rest.split("?ref=")
+        shown = subprocess.run(["git", "--git-dir", str(WORLD / f"{repo}.git"), "show", f"{ref}:{file}"], capture_output=True)
+        if shown.returncode:
+            die("gh: Not Found (HTTP 404)")                  # what real gh prints; it names no file
+        sys.stdout.buffer.write(shown.stdout)
+    else:
+        die(f"fake gh: unsupported api {path}", 64)
+else:
+    die(f"fake gh: unsupported {args}", 64)
+(WORLD / "state.json").write_text(json.dumps(state, indent=1))
