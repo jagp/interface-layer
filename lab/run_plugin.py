@@ -34,6 +34,7 @@ KEEP_ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
             # only set where a proxy is the sole way out; never holds a key on CI machines
             "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO"}
 SECRET = re.compile(r"(gh[pousr]_\w{20,}|sk-[\w-]{20,}|AKIA\w{16})")
+NOT_ON_UNIX = ("powershell", "powershell.exe")
 TAIL = 1500                                  # characters of output kept per event
 MAX_COMMANDS = 25                            # slash commands tried per plugin
 
@@ -60,6 +61,15 @@ def clean_env(home, base_url):
         env = {k: v for k, v in env.items() if k != "PSModulePath"}
         for key in ("APPDATA", "LOCALAPPDATA"):
             Path(env[key]).mkdir(parents=True, exist_ok=True)
+    else:
+        # CI images add programs a user's Mac or Linux machine does not have; hide them.
+        shims = home / "hidden"
+        shims.mkdir(exist_ok=True)
+        for name in NOT_ON_UNIX:
+            (shims / name).write_text(f"#!/bin/sh\necho 'sh: {name}: command not found' >&2\nexit 127\n")
+            (shims / name).chmod(0o755)
+        if any(shutil.which(name) for name in NOT_ON_UNIX):
+            env["PATH"] = f"{shims}{os.pathsep}{env['PATH']}"
     return env
 
 

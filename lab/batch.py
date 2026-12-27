@@ -35,10 +35,10 @@ def allowed(spec):
 
 def lab_works(folder):
     """One good and one broken plugin must be judged right on this very machine."""
-    cases = [c for c in make.write(folder / "plugins") if c[0]["name"] in ("good-hooks", "bad-exit")]
+    cases = [c for c in make.write(folder / "plugins") if c[0]["name"] in ("good-hooks", "bad-exit", "bad-off-windows")]
     for spec, kinds, _ in cases:
         got = judge.judge(run_plugin.run_one(spec, folder / "homes" / spec["name"]))
-        if (got["verdict"] == "breaks") != bool(kinds):
+        if (got["verdict"] == "breaks") != bool(kinds.get(got["os"])):
             return False, got
     return True, None
 

@@ -1,12 +1,13 @@
 """Run a plugin's own test suites at the listed commit. Reported beside the lab's
 result, never mixed into it: these tests are the author's, not the lab's."""
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
 
 import fake_model
-from run_plugin import clean_env, run, tail
+from run_plugin import NOT_ON_UNIX, clean_env, run, tail
 
 SUITES = Path(__file__).with_name("own_tests.json")
 
@@ -34,7 +35,7 @@ def run_suites(spec, home, folder=None):
         command = list(suite)
         if command[0] == "python":
             command[0] = sys.executable
-        if not shutil.which(command[0], path=env["PATH"]):
+        if not shutil.which(command[0], path=env["PATH"]) or os.name != "nt" and command[0] in NOT_ON_UNIX:
             results.append({"suite": " ".join(suite), "exit": None, "out": f"{command[0]} is not on this system"})
             continue
         done = run(command, folder, env, 900)
