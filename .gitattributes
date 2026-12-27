@@ -1,0 +1,2 @@
+# Patches must reach every system byte for byte; Git on Windows would add CR line endings.
+lab/patches/** -text

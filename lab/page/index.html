@@ -57,7 +57,7 @@ const n=(k,w)=>k+' '+w+(k==1?'':'s');
 function detail(p,s){const r=p.results[s],d=$('detail'),label=SYS.find(x=>x[0]==s)[1];d.replaceChildren(E('h3','',p.name+' on '+label));
  if(!r){d.append(E('p','soft','No result yet. The machine is still waiting in GitHub\'s queue.'));return}
  const fired=Object.entries(r.fired).map(([k,v])=>k+' '+v+'×').join(', ');
- d.append(E('p','',(r.verdict=='works'?'Nothing failed. ':r.verdict=='breaks'?n(r.failures.length,'failure')+'. ':'')+'Ran '+(fired?'hooks ('+fired+'), ':'')+r.commands+(r.commands==1?' command or skill':' commands or skills')+(r.behaviour?', '+n(r.behaviour,'behaviour check'):'')+' in '+r.seconds+' seconds, with Claude Code '+r.claude+'.'));
+ d.append(E('p','',(r.verdict=='works'?'Nothing failed. ':r.verdict=='breaks'?n(r.failures.length,'failure')+'. ':'')+'Ran '+(fired?'hooks ('+fired+'), ':'')+r.commands+(r.commands==1?' command or skill':' commands or skills')+(r.behaviour&&r.verdict=='works'?', '+n(r.behaviour,'behaviour check'):'')+' in '+r.seconds+' seconds, with Claude Code '+r.claude+'.'));
  for(const f of r.failures){d.append(E('h3','',f.what+': '+f.where),E('pre','',f.evidence||'(no output)'))}
  for(const u of r.untested)d.append(E('p','','Untested: '+u.where+', '+u.why+'.'));
  for(const t of r.own){d.append(E('p','soft','The plugin\'s own tests ('+t.suite.split(/[\\/ ]/).pop()+'): '+(t.exit===0?'passed':t.exit===null?'can\'t run here, '+t.out:'failed')+'.'));if(t.exit)d.append(E('pre','',t.out))}}
