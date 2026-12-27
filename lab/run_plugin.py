@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import checks
@@ -266,7 +267,7 @@ class Context:
             server.shutdown()
 
 
-def behaviour(name, root, home, env, system):
+def behaviour(name, root, home, env, system, only=None):
     """Results of lab/scenarios/<plugin>.py, if there is one: [{"check", "ok", "detail"}]."""
     path = Path(__file__).parent / "scenarios" / (name.replace("-", "_") + ".py")
     if not path.exists():
@@ -275,6 +276,8 @@ def behaviour(name, root, home, env, system):
     module = importlib.util.module_from_spec(found)
     found.loader.exec_module(module)
     home.mkdir(parents=True, exist_ok=True)
+    if only:
+        module.CHECKS[:] = [c for c in module.CHECKS if c.__name__ == only]
     results = []
     for check in module.CHECKS:
         start = time.time()
@@ -285,6 +288,19 @@ def behaviour(name, root, home, env, system):
         results.append({"check": (check.__doc__ or check.__name__).strip().split("\n")[0], "id": check.__name__, "ok": not problem,
                         "detail": tail(str(problem or "")), "ms": int((time.time() - start) * 1000)})
     return results
+
+
+def repeat_check(spec, home, check, times, at_once):
+    """Run one behaviour check many times, for faults that come and go. Returns its results in order."""
+    home = real_folder(home)
+    server, url = fake_model.serve(fake_model.Script([]))
+    env = clean_env(home, url)
+    installed = install(spec, home, env)
+    system = {"Windows": "windows", "Darwin": "mac"}.get(platform.system(), "linux")
+    with ThreadPoolExecutor(at_once) as pool:
+        done = list(pool.map(lambda n: behaviour(spec["name"], installed["path"], home / f"again-{n}", env, system, check)[0], range(times)))
+    server.shutdown()
+    return [{"ok": d["ok"], "ms": d["ms"], "detail": d["detail"][-300:]} for d in done]
 
 
 def run_one(spec, home, timeout=180):

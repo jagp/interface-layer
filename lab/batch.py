@@ -94,6 +94,10 @@ def main():
                     checkout = None
                     if spec.get("_patch"):
                         spec, checkout = patched(spec, folder / f"patched{number}")
+                    if queue.get("repeat"):                  # [[check, times, how many at once], ...]
+                        records.append({"plugin": spec["name"], "patch": spec.get("_patch"), "os": sys.platform, "repeat": [
+                            {"check": c, "at_once": m, "runs": run_plugin.repeat_check(spec, folder / f"r{number}-{i}", c, n, m)} for i, (c, n, m) in enumerate(queue["repeat"])]})
+                        continue
                     record = run_plugin.run_one(spec, home, queue.get("timeout", 180))
                     if queue.get("own_tests"):
                         record["own_tests"] = own_tests.run_suites(spec, folder / f"t{number}", checkout)
