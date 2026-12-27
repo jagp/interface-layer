@@ -1,0 +1,8 @@
+{
+  "cc-gitflow-regulator": [["bash", "scripts/run-tests.sh"]],
+  "claude-tui-dashboard": [["node", "plugins/claude-tui-dashboard/tests/run-tests.js"],
+                           ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "plugins/claude-tui-dashboard/tests/handler.tests.ps1"]],
+  "knowledge-hub": [["python", "-I", "-m", "unittest", "discover", "-s", "tests"]],
+  "omnilog": [["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/run-all.ps1"]],
+  "xray-mod": [["claude", "plugin", "test", "plugins/xray-mod"]]
+}

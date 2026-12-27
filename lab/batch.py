@@ -1,0 +1,87 @@
+"""What one throwaway machine does: prove the lab works here, run the plugins it was
+given, and seal the results so that a public build log shows nothing about them.
+
+    python lab/batch.py --queue lab/queue/x.json --index 3 --out sealed/
+
+Other people's plugins are refused until lab/APPROVED exists, which records the
+owner's yes. Plugins in this repository's own catalog need no such file.
+"""
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+import judge
+import own_tests
+import run_plugin
+from fixtures import make
+
+CATALOG = HERE.parent / ".claude-plugin" / "marketplace.json"
+
+
+def allowed(spec):
+    """True for an entry of our own catalog, or for anything once the owner said yes."""
+    if (HERE / "APPROVED").exists():
+        return True
+    ours = {p["name"]: p["source"] for p in json.loads(CATALOG.read_text("utf-8"))["plugins"]}
+    return ours.get(spec["name"]) == spec["source"]
+
+
+def lab_works(folder):
+    """One good and one broken plugin must be judged right on this very machine."""
+    cases = [c for c in make.write(folder / "plugins") if c[0]["name"] in ("good-hooks", "bad-exit")]
+    for spec, kinds, _ in cases:
+        got = judge.judge(run_plugin.run_one(spec, folder / "homes" / spec["name"]))
+        if (got["verdict"] == "breaks") != bool(kinds):
+            return False, got
+    return True, None
+
+
+def seal(data, out, name):
+    plain = out / f"{name}.json"
+    plain.write_text(json.dumps(data), encoding="utf-8")
+    subprocess.run(["openssl", "smime", "-encrypt", "-binary", "-aes256", "-outform", "DER", "-in", str(plain),
+                    "-out", str(out / f"{name}.sealed"), str(HERE / "results-key.pem")], check=True)
+    plain.unlink()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--queue", required=True)
+    parser.add_argument("--index", type=int, required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+    queue = json.loads(Path(args.queue).read_text("utf-8"))
+    specs = queue["machines"][args.index]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    refused = [s["name"] for s in specs if not allowed(s)]
+    if refused:
+        print(f"refused: {len(refused)} plugin(s) are not ours and lab/APPROVED does not exist")
+        return 1
+    with tempfile.TemporaryDirectory(prefix="lab-", ignore_cleanup_errors=True) as folder:
+        folder = Path(folder)
+        good, why = lab_works(folder / "check")
+        records = []
+        if good:
+            for number, spec in enumerate(specs):
+                home = folder / f"p{number}"
+                try:
+                    record = run_plugin.run_one(spec, home, queue.get("timeout", 180))
+                    if queue.get("own_tests"):
+                        record["own_tests"] = own_tests.run_suites(spec, folder / f"t{number}")
+                except Exception as error:                   # the lab's own crash is never a plugin's bug
+                    record = {"plugin": spec["name"], "lab_error": repr(error)}
+                records.append(record)
+        name = f"{queue['batch']}-{sys.platform}-{args.index}"
+        seal({"batch": queue["batch"], "lab_works": good, "lab_problem": why, "records": records}, out, name)
+    print(f"lab check {'passed' if good else 'FAILED'}; {len(records)} result(s) sealed")
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,252 @@
+"""Install one plugin in a clean home folder, run it in real Claude Code against
+the fake model, and write down what happened. One plugin in, one JSON file out.
+
+    python lab/run_plugin.py --spec spec.json --out result.json [--home DIR]
+
+A spec is one entry as it stands in a plugin catalog: {"name", "source", ...}.
+This file only records. judge.py decides what counts as broken.
+
+Run it on throwaway machines only: it executes whatever the plugin ships.
+The environment handed to the plugin is an allowlist, so no token or key of the
+machine reaches it.
+"""
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import checks
+import fake_model
+
+WINDOWS = os.name == "nt"
+KEEP_ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PROGRAMFILES", "PROGRAMFILES(X86)",
+            "PROGRAMDATA", "COMMONPROGRAMFILES", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "LANG",
+            "PSMODULEPATH", "SHELL", "USER", "USERNAME", "LOGNAME",
+            # only set where a proxy is the sole way out; never holds a key on CI machines
+            "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO"}
+SECRET = re.compile(r"(gh[pousr]_\w{20,}|sk-[\w-]{20,}|AKIA\w{16})")
+TAIL = 1500                                  # characters of output kept per event
+MAX_COMMANDS = 25                            # slash commands tried per plugin
+
+
+def tail(text):
+    return SECRET.sub("[removed]", (text or "").strip())[-TAIL:]
+
+
+def clean_env(home, base_url):
+    env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
+    temp = home / "tmp"
+    temp.mkdir(parents=True, exist_ok=True)
+    env.update(HOME=str(home), USERPROFILE=str(home), TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp),
+               ANTHROPIC_BASE_URL=base_url, ANTHROPIC_API_KEY="lab-not-a-key", IS_SANDBOX="1",
+               DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ENABLE_TOOL_SEARCH="false",
+               GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", CI="1")
+    if WINDOWS:
+        env.update(APPDATA=str(home / "AppData" / "Roaming"), LOCALAPPDATA=str(home / "AppData" / "Local"),
+                   HOMEDRIVE=home.drive, HOMEPATH=str(home)[len(home.drive):])
+        for key in ("APPDATA", "LOCALAPPDATA"):
+            Path(env[key]).mkdir(parents=True, exist_ok=True)
+    return env
+
+
+def run(args, cwd, env, timeout):
+    """Run to completion or kill the whole process tree. Output goes through files,
+    because a leftover background child would hold a pipe open forever."""
+    exe = shutil.which(args[0], path=env.get("PATH")) or args[0]
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        start = time.time()
+        extra = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+        try:
+            proc = subprocess.Popen([exe, *args[1:]], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **extra)
+        except OSError as error:
+            return {"exit": None, "out": "", "err": str(error), "ms": 0, "timed_out": False}
+        timed_out = False
+        try:
+            proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        if WINDOWS:
+            if timed_out:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            try:                                     # also ends servers the plugin left behind
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        if timed_out:
+            proc.wait(30)
+        texts = []
+        for handle in (out, err):
+            handle.seek(0)
+            texts.append(handle.read().decode("utf-8", "replace"))
+    return {"exit": proc.returncode, "out": texts[0], "err": texts[1], "ms": int((time.time() - start) * 1000), "timed_out": timed_out}
+
+
+def json_lines(text):
+    for line in text.splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            yield item
+
+
+def steps_for(work):
+    """What the fake model asks Claude Code to do: every common tool once, one failing
+    command, a subagent and a worktree, so that each kind of hook has a reason to fire."""
+    note = str(work / "note.txt")
+    return [
+        ("Write", {"file_path": note, "content": "one\n"}),
+        ("Read", {"file_path": note}),
+        ("Edit", {"file_path": note, "old_string": "one", "new_string": "two"}),
+        ("Write", {"file_path": str(work / "app.py"), "content": "print('hi')\n"}),
+        ("Write", {"file_path": str(work / "app.ts"), "content": "export const a: number = 1;\n"}),
+        ("Glob", {"pattern": "*.txt"}),
+        ("Grep", {"pattern": "two"}),
+        ("Bash", {"command": "echo hello", "description": "Say hello"}),
+        ("Bash", {"command": "git add -A && git commit -q -m lab-commit", "description": "Commit the notes"}),
+        ("Bash", {"command": "exit 3", "description": "Fail on purpose"}),
+        ("Agent", {"description": "Lab helper", "prompt": fake_model.SUBAGENT_MARK + " run one command", "subagent_type": "general-purpose"}),
+        ("EnterWorktree", {"name": "lab-tree"}),
+    ]
+
+
+HOOK_DONE = re.compile(r"^(\S+) \[(?:DEBUG|ERROR)\] (?:Hooks: )?(\w+)(?::(\S*))? \[(.*)\] (?:\(plugin [^)]*\) )?(?:completed|finished) with status (-?\d+)(?: \((\d+)ms\))?")
+MCP_LINE = re.compile(r"MCP server \"plugin:[^:\"]*:([^\"]+)\":? (.*)")
+LOAD_ERROR = re.compile(r"Plugin loading errors: (.*)|\[ERROR\] (.*(?:hooks module|[Pp]lugin).*)")
+
+
+def read_debug(path):
+    """Pull hook results, tool-server errors and load errors out of Claude Code's debug log."""
+    hooks, servers, load_errors = [], {}, []
+    if not path.exists():
+        return hooks, servers, load_errors
+    for line in path.read_text("utf-8", "replace").splitlines():
+        done = HOOK_DONE.match(line)
+        if done:
+            hooks.append({"event": done[2], "matcher": done[3] or "", "command": done[4][:400], "exit": int(done[5]),
+                          "ms": int(done[6]) if done[6] else None})
+        server = MCP_LINE.search(line)
+        if server and re.search(r"stderr|failed|error|connected|auth", server[2], re.I):
+            servers.setdefault(server[1], []).append(server[2][:600])
+        load = None if "MCP server" in line or "] Hook " in line else LOAD_ERROR.search(line)
+        if load:
+            message = (load[1] or load[2]).strip()[:600]
+            if message not in load_errors:
+                load_errors.append(message)
+    return hooks, servers, load_errors
+
+
+def session(prompt, work, env, logs, name, timeout, more=()):
+    log = logs / f"{name}.log"
+    done = run(["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--include-hook-events",
+                "--dangerously-skip-permissions", "--debug-file", str(log), *more], work, env, timeout)
+    events = list(json_lines(done["out"]))
+    hooks, servers, load_errors = read_debug(log)
+    init = next((e for e in events if e.get("subtype") == "init"), {})
+    result = next((e for e in reversed(events) if e.get("type") == "result"), {})
+    return {"name": name, "prompt": prompt, "exit": done["exit"], "timed_out": done["timed_out"], "ms": done["ms"], "stderr": tail(done["err"]),
+            "hook_events": [{"event": e.get("hook_event"), "name": e.get("hook_name"), "exit": e.get("exit_code"), "outcome": e.get("outcome"),
+                             "stdout": tail(e.get("stdout")), "stderr": tail(e.get("stderr"))}
+                            for e in events if e.get("subtype") == "hook_response"],
+            "hooks_log": hooks, "servers_log": {k: [tail(x) for x in v[-12:]] for k, v in servers.items()}, "load_errors": [tail(x) for x in load_errors],
+            "init": {k: init.get(k) for k in ("plugins", "plugin_errors", "mcp_servers", "tools", "slash_commands", "skills", "agents")} if init else None,
+            "result": {"is_error": result.get("is_error"), "text": tail(str(result.get("result", "")))} if result else None}
+
+
+
+def install(spec, home, env):
+    """Install through a one-plugin catalog that copies the entry, so the plugin is
+    fetched the same way it is for a user of the original catalog."""
+    catalog = home / "catalog"
+    (catalog / ".claude-plugin").mkdir(parents=True)
+    entry = {k: v for k, v in spec.items() if not k.startswith("_")}
+    (catalog / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
+        {"name": "lab", "owner": {"name": "lab"}, "plugins": [entry]}), encoding="utf-8")
+    source = entry.get("source")
+    if isinstance(source, str) and spec.get("_root"):       # fixtures: a folder beside the catalog
+        shutil.copytree(Path(spec["_root"]) / source, catalog / source, dirs_exist_ok=True)
+    added = run(["claude", "plugin", "marketplace", "add", str(catalog)], home, env, 120)
+    if added["exit"] != 0:
+        return {"ok": False, "stage": "catalog", "message": tail(added["out"] + added["err"])}
+    done = run(["claude", "plugin", "install", f"{spec['name']}@lab", "--json"], home, env, 300)
+    if done["exit"] != 0 and re.search(r"timed? ?out|early EOF|RPC failed|Could not resolve|reset by peer|50[234]", done["out"] + done["err"], re.I):
+        time.sleep(15)                                       # one retry: the network, not the plugin
+        done = run(["claude", "plugin", "install", f"{spec['name']}@lab", "--json"], home, env, 300)
+    report = next(json_lines(done["out"]), {})
+    ok = done["exit"] == 0 and report.get("outcome", "ok") == "ok"
+    listed = run(["claude", "plugin", "list", "--json"], home, env, 60)
+    path = None
+    try:
+        items = json.loads(listed["out"])
+        items = items if isinstance(items, list) else items.get("installed", [])
+        path = next((i.get("installPath") for i in items if i.get("id") == f"{spec['name']}@lab"), None)
+    except ValueError:
+        pass
+    return {"ok": ok, "stage": "install", "ms": done["ms"], "timed_out": done["timed_out"],
+            "message": tail(report.get("message") or done["out"] + done["err"]), "path": path}
+
+
+def run_one(spec, home, timeout=180):
+    home, started = Path(home).resolve(), time.time()
+    home.mkdir(parents=True, exist_ok=True)
+    work, logs = home / "project", home / "logs"
+    work.mkdir(), logs.mkdir()
+    script = fake_model.Script(steps_for(work), [("Bash", {"command": "echo from-helper", "description": "Say hello"})])
+    server, url = fake_model.serve(script)
+    env = clean_env(home, url)
+    version = run(["claude", "--version"], home, env, 60)
+    record = {"plugin": spec["name"], "spec": {k: v for k, v in spec.items() if k != "_root"}, "os": {"Windows": "windows", "Darwin": "mac"}.get(platform.system(), "linux"),
+              "machine": platform.platform(), "claude": version["out"].strip(), "started": int(started), "sessions": []}
+    record["install"] = install(spec, home, env)
+    if record["install"]["ok"]:
+        root = record["install"]["path"]
+        if root:
+            valid = run(["claude", "plugin", "validate", root], home, env, 60)
+            record["validate"] = {"exit": valid["exit"], "out": tail(valid["out"] + valid["err"])}
+
+            record["checks"] = checks.check_folder(Path(root), env)
+        for command in (["init", "-q", "-b", "main"], ["config", "user.email", "lab@example.invalid"], ["config", "user.name", "Lab"],
+                        ["commit", "-q", "--allow-empty", "-m", "start"]):
+            run(["git", *command], work, env, 30)
+        main = session(fake_model.MAIN_MARK + " run the script", work, env, logs, "main", timeout)
+        main["steps_done"] = sum(1 for r in script.requests if not r["subagent"])
+        record["sessions"].append(main)
+        session("Say hello", work, env, logs, "chat", timeout)     # a conversation in this folder for /compact to shorten
+        record["sessions"].append(session("/compact", work, env, logs, "compact", timeout, ["--continue"]))
+        own = [c for c in (main["init"] or {}).get("slash_commands") or [] if c.startswith(spec["name"] + ":")]
+        own += [f"{spec['name']}:{s}" if ":" not in s else s for s in (main["init"] or {}).get("skills") or [] if s.startswith(spec["name"] + ":") and s not in own]
+        record["commands"] = own
+        for index, command in enumerate(own[:MAX_COMMANDS]):
+            one = session("/" + command, work, env, logs, f"command-{index}", 60)
+            record["sessions"].append({k: one[k] for k in ("name", "prompt", "exit", "timed_out", "ms", "stderr", "result")})
+        record["left_behind"] = sorted(str(p.relative_to(work)) for p in work.rglob("*") if ".git" not in p.parts and p.is_file())[:60]
+    server.shutdown()
+    record["seconds"] = round(time.time() - started, 1)
+    return record
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--spec", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--home")
+    args = parser.parse_args()
+    spec = json.loads(Path(args.spec).read_text("utf-8"))
+    with tempfile.TemporaryDirectory(prefix="lab-", ignore_cleanup_errors=True) as folder:
+        record = run_one(spec, args.home or Path(folder) / "home")
+    Path(args.out).write_text(json.dumps(record, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).parent))
+    main()

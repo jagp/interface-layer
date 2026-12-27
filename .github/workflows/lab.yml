@@ -1,0 +1,66 @@
+# The plugin test lab. A push that changes lab/queue/next.json starts one machine per
+# entry on each system; GitHub deletes the machine afterwards. Plugin code runs here,
+# so the job gets a read-only token, no secrets, and leaves only sealed results.
+name: lab
+
+on:
+  push:
+    paths: ["lab/queue/next.json", "lab/selftest-now"]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      machines: ${{ steps.plan.outputs.machines }}
+      systems: ${{ steps.plan.outputs.systems }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: plan
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          q = json.load(open("lab/queue/next.json"))
+          print("machines=" + json.dumps(list(range(len(q["machines"])))))
+          print("systems=" + json.dumps(q["systems"]))
+          PY
+
+  selftest:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.plan.outputs.systems) }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.358
+      - shell: bash
+        run: $(command -v python3 || command -v python) lab/selftest.py
+
+  run:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(needs.plan.outputs.systems) }}
+        machine: ${{ fromJSON(needs.plan.outputs.machines) }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.358
+      - shell: bash
+        run: $(command -v python3 || command -v python) lab/batch.py --queue lab/queue/next.json --index ${{ matrix.machine }} --out sealed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sealed-${{ matrix.system }}-${{ matrix.machine }}
+          path: sealed
+          retention-days: 5
