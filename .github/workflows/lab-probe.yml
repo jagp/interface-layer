@@ -1,0 +1,15 @@
+# Timing diagnosis for the lab itself (lab/probe.py). Runs no plugin code.
+name: lab-probe
+on:
+  push:
+    paths: ["lab/probe.py"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: python lab/probe.py
