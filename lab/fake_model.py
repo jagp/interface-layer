@@ -112,6 +112,7 @@ def serve(script):
                                    "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 5}}).encode())
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.handle_error = lambda *_: None           # Claude Code drops idle connections when it ends
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_address[1]}"

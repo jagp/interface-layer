@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import fake_model
-from run_plugin import NOT_ON_UNIX, clean_env, run, tail
+from run_plugin import NOT_ON_UNIX, clean_env, real_folder, run, tail
 
 SUITES = Path(__file__).with_name("own_tests.json")
 
@@ -17,8 +17,7 @@ def run_suites(spec, home, folder=None):
     suites = json.loads(SUITES.read_text("utf-8")).get(spec["name"], [])
     if not suites:
         return []
-    home = Path(home).resolve()
-    home.mkdir(parents=True, exist_ok=True)
+    home = real_folder(home)
     server, url = fake_model.serve(fake_model.Script([]))
     env = clean_env(home, url)
     for key, value in (("user.email", "lab@example.invalid"), ("user.name", "Lab"), ("init.defaultBranch", "main")):

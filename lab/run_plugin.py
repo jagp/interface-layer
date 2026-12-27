@@ -43,6 +43,14 @@ def tail(text):
     return SECRET.sub("[removed]", (text or "").strip())[-TAIL:]
 
 
+def real_folder(path):
+    """Create a folder and return its full plain path. Windows can answer with a \\\\?\\ path
+    when folders are being made beside it; cmd.exe refuses such a path as a working folder."""
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True)
+    return Path(str(path.resolve()).removeprefix("\\\\?\\"))
+
+
 def clean_env(home, base_url):
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
     temp = home / "tmp"
@@ -271,8 +279,7 @@ def behaviour(name, root, home, env, system):
 
 
 def run_one(spec, home, timeout=180):
-    home, started = Path(home).resolve(), time.time()
-    home.mkdir(parents=True, exist_ok=True)
+    home, started = real_folder(home), time.time()
     work, logs = home / "project", home / "logs"
     work.mkdir(), logs.mkdir()
     script = fake_model.Script(steps_for(work), [("Bash", {"command": "echo from-helper", "description": "Say hello"})])
