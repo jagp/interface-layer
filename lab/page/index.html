@@ -32,12 +32,14 @@ pre{margin:6px 0 14px;background:var(--bg);border:1px solid var(--line);border-r
 input,select{font:16px Figtree,Arial,sans-serif;min-height:46px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:0 14px}#q{flex:1 1 260px}
 .bar{display:flex;height:26px;border-radius:6px;overflow:hidden;margin:14px 0 8px}.key{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px}.key b{font-size:20px}
 .row{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4px 20px}.row a{color:inherit;font-weight:650;overflow-wrap:anywhere}.row .bad{color:var(--red);overflow-wrap:anywhere}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center}[data-theme=dark] #fixes .go{background:#f2f4f7;color:#111418}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #fixes .go{background:#f2f4f7;color:#111418}}
 .how .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:26px}
 @media(max-width:720px){.ask .in,.row{grid-template-columns:minmax(0,1fr)}#board .sys{font-size:15px}#board .pl{font-size:14px}#board span{padding:6px 7px;font-size:13px;border-width:4px}}
 </style></head><body>
 <main>
 <section class="band"><div class="in"><h1 id="title">Your six plugins on three systems</h1><p id="lead" class="soft">Loading results…</p>
 <div id="board"></div><div id="detail" aria-live="polite"></div></div></section>
+<section class="band" id="fixes" hidden style="padding-top:0"><div class="in"><h2>Tested fixes, ready to use</h2><div id="fixlist"></div></div></section>
 <section class="band" id="defs" hidden style="padding-top:0"><div class="in"><h2>Wrong behaviour that no crash reveals</h2><p class="soft">Agents read each plugin's documentation, tried what it promises, and reproduced these in the released versions. They aren't counted as "breaks" above.</p><div id="deflist"></div></div></section>
 <section class="band ask"><div class="in"><div><h2>What I need from you</h2><p>May I run other people's plugins? Until you say yes, the lab refuses every plugin that isn't yours.</p>
 <blockquote id="yes">Yes, run the public plugins on GitHub's throwaway machines.</blockquote><button class="go" id="copy">Copy this reply</button></div>
@@ -78,6 +80,11 @@ fetch('plugins.json').then(r=>r.json()).then(d=>{rows=d;const c=k=>rows.filter(r
  $('sum').textContent=rows.length?(rows.length<TOTAL?rows.length.toLocaleString('en')+' of '+TOTAL.toLocaleString('en'):'All '+TOTAL.toLocaleString('en'))+' entries in Anthropic\'s community and official catalogs, downloaded and read, not run. Some plugins are in both.':'The catalogs are still being read.';
  $('bar').replaceChildren(...K.map(([k,l,v])=>{const e=E('i');e.style.cssText='background:'+v+';width:'+c(k)/rows.length*100+'%';return e}));
  $('key').replaceChildren(...K.filter(([k])=>c(k)).map(([k,l,v])=>{const e=E('div'),b=E('b','',c(k).toLocaleString('en')+' ');b.style.color=v;e.append(b,l);return e}));show()}).catch(()=>{$('sum').textContent='The catalogs did not load. Reload the page to try again.'});
+fetch('fixes.json').then(r=>r.json()).then(F=>{$('fixes').hidden=!F.length;$('fixlist').replaceChildren(...F.map(f=>{const e=E('div','row'),a=E('div'),b=E('div'),first=(f.text.match(/^# (.*)/)||[,''])[1];a.append(E('b','',f.plugin),E('div','',first));
+ for(const[k,l]of SYS)if(f.after[k])b.append(E('div','',l+': '+(f.before[k]?WORD[f.before[k]].toLowerCase()+' before, ':'')+WORD[f.after[k].verdict].toLowerCase()+' after'));
+ const m=E('details');m.append(E('summary','','Description for the pull request'),E('pre','',f.text));
+ const copy=(t,w)=>{const c=E('button','go',t);c.style.margin='10px 10px 0 0';c.onclick=async()=>{try{await navigator.clipboard.writeText(w);c.textContent='Copied'}catch{c.textContent='Copying was refused'}};return c};
+ b.append(copy('Copy patch',f.patch),copy('Copy description',f.text),m);e.append(a,b);return e}))}).catch(()=>{});
 $('q').oninput=show;$('f').onchange=show;
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('yes').textContent);$('copy').textContent='Copied. Paste it in our chat'}catch{$('copy').textContent='Select the sentence above to copy it'}};
 }</script>

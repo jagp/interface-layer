@@ -66,13 +66,21 @@ def main():
     out = Path(args.out)
     ours = [p["name"] for p in json.loads((LAB.parent / ".claude-plugin" / "marketplace.json").read_text("utf-8"))["plugins"]]
     defects = json.loads(Path(args.defects).read_text("utf-8")) if args.defects else {}
-    results = {}
+    results, fixes = {}, {}
     for folder in args.runs:
         for path in sorted(Path(folder).glob("*.json")):
             for record in json.loads(path.read_text("utf-8"))["records"]:
-                if "lab_error" not in record:
+                if "lab_error" in record:
+                    continue
+                if (record.get("spec") or {}).get("_patch"):
+                    fixes.setdefault((record["plugin"], record["spec"]["_patch"]), {})[record["os"]] = cell(record)
+                else:
                     results.setdefault(record["plugin"], {})[record["os"]] = cell(record)
     (out / "six.json").write_text(json.dumps([{"name": n, "results": results.get(n, {}), "defects": defects.get(n, [])} for n in ours], indent=0), encoding="utf-8")
+    (out / "fixes.json").write_text(json.dumps([
+        {"plugin": plugin, "file": file, "patch": (LAB / "patches" / file).read_text("utf-8"), "text": (LAB / "patches" / file).with_suffix(".md").read_text("utf-8"),
+         "after": {k: {"verdict": v["verdict"], "behaviour": v["behaviour"]} for k, v in cells.items()}, "before": {k: v["verdict"] for k, v in results.get(plugin, {}).items()}}
+        for (plugin, file), cells in fixes.items()]), encoding="utf-8")
     rows = [survey_row(json.loads(p.read_text("utf-8"))) for p in sorted(Path(args.survey, "res").glob("*.json"))] if args.survey else []
     rows.sort(key=lambda r: r["n"].lower())
     (out / "plugins.json").write_text("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n]", encoding="utf-8")

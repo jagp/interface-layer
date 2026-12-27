@@ -10,9 +10,8 @@ Windows still runs the same PowerShell command. Git Bash skips the added first l
 
 **Tested.**
 
-- Claude Code on Linux: every hook failed before, all succeed now.
+- Claude Code on Linux and Mac: every hook failed before, all succeed now. On Windows (PowerShell 5.1) all hooks still succeed.
 - 477 inputs compared with the PowerShell scripts under PowerShell 7. The remaining differences are odd input (a blank payload, a one-line transcript) and the default global log, which now goes to `~/.claude/omnilog.md` as the README says.
 - New `tests/unix-hooks.sh`; `plugin-manifest.ps1` extended.
-- Not yet run: Windows PowerShell 5.1, macOS.
 
 **Upkeep.** A rule changed in a `.ps1` file must also be changed in `omnilog.pl`.
