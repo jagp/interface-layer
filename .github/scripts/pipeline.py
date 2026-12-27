@@ -42,7 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -58,7 +58,9 @@ NAMED_REFUSALS = {2, 3}           # finish-release.sh: 2 refused, 3 merge confli
 MISNAMED = re.compile(r"^(release|hotfix)/")   # meant as a release, but not named X.Y.Z
 PAGE_DAYS = 14                    # how long after its merge a release still gets a missing GitHub page
 AFTERCARE_DAYS = 90               # how long after its merge a release is still looked after
-NO_ACCESS = re.compile(r"not accessible by|base branch policy|admin rights|protected branch|GH006|GH013|denied to|write access", re.I)
+NO_ACCESS = re.compile(r"not accessible by|admin rights|protected branch|GH006|GH013|denied to|write access", re.I)
+NOT_YET = "base branch policy"     # a rule of main is not met, such as a required check that starts late
+GRACE = 30                        # seconds for the other looks to end once a release is out
 MANY = "200"                      # gh lists 30 unless told otherwise, and a release must not hide behind them
 
 
@@ -82,6 +84,8 @@ class Visit:
     stuck: list = field(default_factory=list)     # needs a human
     green: dict = field(default_factory=dict)     # PR number -> (head, how many checks), all passed
     unchecked: dict = field(default_factory=dict) # PR number -> (head, since when), no check has started
+    withdrawn: list = field(default_factory=list) # merged, then taken back by a human
+    blocked: dict = field(default_factory=dict)   # PR number -> (head, since when), main's rules refuse it
     finished: bool = False                        # a release went all the way out
     failed: bool = False                          # something unexpected went wrong
     unreadable: bool = False                      # the look itself broke off
@@ -214,10 +218,10 @@ def merge_move_prs(repo, dry_run, visit, before, overdue_after):
          instead of merging unchecked code; the next look judges the new head
     """
     listed = json.loads(catalog.run("gh", "pr", "list", "--repo", repo.name, "--state", "open", "--limit", MANY,
-                                    "--json", "number,headRefName,baseRefName,isCrossRepository"))
+                                    "--json", "number,headRefName,baseRefName,isCrossRepository,isDraft"))
     moves = sorted((pr for pr in listed if is_move_pr(pr)), key=landing_order)
     for pr in listed:
-        if (not pr.get("isCrossRepository") and pr["baseRefName"] == PRODUCTION and MISNAMED.match(pr["headRefName"])
+        if (not pr.get("isCrossRepository") and not pr.get("isDraft") and pr["baseRefName"] == PRODUCTION and MISNAMED.match(pr["headRefName"])
                 and not VERSION_BRANCH.match(pr["headRefName"])):
             visit.stuck.append(f"#{pr['number']} {pr['headRefName']} -> {PRODUCTION}: the branch must be named "
                                "release/X.Y.Z or hotfix/X.Y.Z, so the pipeline leaves it alone")
@@ -274,6 +278,14 @@ def merge_move_prs(repo, dry_run, visit, before, overdue_after):
                 continue
             code, output = catalog.run_status("gh", "pr", "merge", number, "--repo", repo.name, "--merge",
                                               "--match-head-commit", state["headRefOid"])
+            if code != 0 and NOT_YET in output:
+                held = held or into_main
+                head, since = before.blocked.get(number, (None, 0))
+                since = since if head == state["headRefOid"] else time.monotonic()
+                visit.blocked[number] = state["headRefOid"], since
+                (visit.stuck if time.monotonic() - since >= overdue_after else visit.waiting).append(
+                    f"{about}: the branch rules of {pr['baseRefName']} are not met (a required check or review is missing)")
+                continue
             if code != 0 and NO_ACCESS.search(output):
                 held = held or into_main
                 visit.stuck.append(f"{about}: PIPELINE_TOKEN may not merge it: {output.strip()[-300:]}")
@@ -346,6 +358,14 @@ def prepare_clone(repo, clone, release):
     return set(branches) - {PRODUCTION, release["headRefName"]} or {PRODUCTION}
 
 
+def taken_back(clone, release):
+    """True when a human took this release's merge back off main, or reverted it there."""
+    if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", release["merge"], f"origin/{PRODUCTION}")[0] != 0:
+        return True
+    return bool(catalog.run("git", "-C", clone, "log", "--fixed-strings", f"--grep=This reverts commit {release['merge']}",
+                            "--format=%H", f"{release['merge']}..origin/{PRODUCTION}").strip())
+
+
 def finish_release(repo, release, gitflow_dir, dry_run, visit):
     """Finish one landed release with the gitflow plugin's own scripts. True when it is out.
 
@@ -379,13 +399,10 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
                            ("user.email", "41898282+github-actions[bot]@users.noreply.github.com"),
                            ("gitflow.testCommand", "true")):
             catalog.run("git", "-C", clone, "config", key, value)
-        off_main = f"{branch}: #{release['number']} was merged, then {{}} {PRODUCTION} before it was tagged. Nothing was released"
-        if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", release["merge"], f"origin/{PRODUCTION}")[0] != 0:
-            visit.stuck.append(off_main.format("taken off"))
-            return False
-        if catalog.run("git", "-C", clone, "log", "--fixed-strings", f"--grep=This reverts commit {release['merge']}",
-                       "--format=%H", f"{release['merge']}..origin/{PRODUCTION}").strip():
-            visit.stuck.append(off_main.format("reverted on"))
+        if taken_back(clone, release):
+            visit.withdrawn.append(f"{branch}: #{release['number']} was merged, then taken off or reverted on {PRODUCTION} before it "
+                                   "was tagged. Nothing was released. To ship it after all, open a release with a higher version; "
+                                   "that one is not held up, and closes this issue")
             return False
         back_into_main = prepare_clone(repo, clone, release) == {PRODUCTION}
         if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", branch, PRODUCTION)[0] != 0:
@@ -420,9 +437,13 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
         code, output = step(finish_script, kind, "finish")
         if code != 0:
             if "could not push" in output:                        # gitflow keeps git's reason to itself: ask git
-                pushed, why = catalog.run_status("git", "-C", clone, "push", "origin", INTEGRATION)
+                refused = re.search(r"could not push (.+?) \(", output)
+                targets = refused.group(1).split() if refused else [INTEGRATION]
+                pushed, why = catalog.run_status("git", "-C", clone, "push", "origin", *targets)
                 if pushed != 0:
-                    line = f"{branch} is merged but not tagged: {INTEGRATION} could not be pushed: {why.strip()[-300:]}"
+                    said = " ".join(line.removeprefix("remote:").strip() for line in why.splitlines()
+                                    if line.startswith("remote:"))[:300] or why.strip()[-300:]      # GitHub's own words
+                    line = f"{branch} is merged but not tagged: {' '.join(targets)} could not be pushed: {said}"
                     if visit.waiting:
                         visit.waiting.pop()
                     if NO_ACCESS.search(why):
@@ -468,7 +489,7 @@ def aftercare(repo, merged, dry_run, visit):
         if tag in tags:
             if release["mergedAt"] > since(PAGE_DAYS):
                 release_page(repo, tag, dry_run, visit)
-        elif bump_pins.version_key(tag) < bump_pins.version_key(newest):
+        elif bump_pins.version_key(tag) < bump_pins.version_key(newest) and not was_taken_back(repo, release):
             visit.stuck.append(f"{release['headRefName']} was merged but never released, and {newest} is already out. "
                                "Release its changes under a newer version")
     release = next((pr for pr in recent if f"v{pr['version']}" == newest), None)
@@ -481,6 +502,15 @@ def aftercare(repo, merged, dry_run, visit):
     if INTEGRATION in heads and not catalog.eventually(
             lambda: any(contains(repo, target, sha) for target in targets for sha in (release["headRefOid"], tags[newest]))):
         visit.stuck.append(f"{newest} is out, but it was never merged back into {INTEGRATION}")
+
+
+def was_taken_back(repo, release):
+    """taken_back(), for a release there is no clone of."""
+    if not release["merge"]:
+        return False
+    with tempfile.TemporaryDirectory(prefix=f"look-{repo.plugin}-") as clone:
+        catalog.run("git", "clone", "-q", "--no-checkout", "--filter=blob:none", f"https://github.com/{repo.name}.git", clone)
+        return taken_back(clone, release)
 
 
 def release_page(repo, tag, dry_run, visit):
@@ -517,19 +547,29 @@ def look_at(repo, gitflow_dir, dry_run, before, overdue_after):
     visit = Visit()
 
     def finish_landed():
+        """(what had landed, is the way free?, what comes after the one just finished)"""
         landed = releases_to_finish(repo, merged_releases(repo))
-        return landed, all([finish_release(repo, release, gitflow_dir, dry_run, visit) for release in landed[:1]])
+        for place, release in enumerate(landed):
+            taken = len(visit.withdrawn)
+            if finish_release(repo, release, gitflow_dir, dry_run, visit):
+                return landed, True, landed[place + 1:]
+            if len(visit.withdrawn) == taken:                    # not out, and not taken back either
+                return landed, False, []
+        return landed, True, []                                  # nothing landed, or all of it taken back
     try:
-        landed, out = finish_landed()
+        landed, free, following = finish_landed()
         moves = 0
-        if out and len(landed) <= 1:
+        if free and not following:
             moves, just_landed = merge_move_prs(repo, dry_run, visit, before, overdue_after)
             if just_landed:
-                newly, _ = finish_landed()
-                if not newly:
+                visit.withdrawn.clear()                          # looked at again
+                finish_landed()
+                if not visit.finished and not visit.stuck and not visit.waiting:
                     visit.waiting.append("merged into main; waiting for GitHub to list it")
-        elif len(landed) > 1 and out:
-            visit.waiting.append(f"{landed[1]['headRefName']} is next")
+        elif following:
+            visit.waiting.append(f"{following[0]['headRefName']} is next")
+        if not visit.finished:                                   # a newer release settles it
+            visit.stuck.extend(visit.withdrawn)
         aftercare(repo, merged_releases(repo), dry_run, visit)
         if not moves and not landed and not visit.stuck:
             catalog.report(f"{repo.plugin}: nothing to move")          # a quiet run still says it ran
@@ -569,6 +609,57 @@ def arguments(argv):
     return parser.parse_args(argv)
 
 
+def watch(repos, args):
+    """Look at every repo until nothing is waiting, a release is out, or time is up.
+    Returns (repo name -> its last Visit, the repos still waiting, whether time was up).
+
+    Each repo is looked at on its own clock, so a slow one holds up no other:
+    again after <poll> seconds while something there waits, else after <sweep>.
+    Looks still running at the end get GRACE seconds; then they are stopped,
+    and that repo counts as waiting. The next run carries on there.
+    """
+    started, visits = time.monotonic(), {}
+    due, running, looking = {repo.name: started for repo in repos}, {}, {repo.name for repo in repos}
+
+    def take_in(done):
+        for future in done:
+            repo = running.pop(future)
+            before, visit = visits.get(repo.name, Visit()), future.result()
+            visits[repo.name] = visit
+            visit.finished = visit.finished or before.finished
+            for reason in visit.waiting:
+                if reason not in before.waiting:                       # say it once, not every poll
+                    catalog.report(f"{repo.plugin}: waiting — {reason}")
+            overdue = time.monotonic() - started >= args.overdue
+            waits = visit.waiting and not (overdue and visit.unreadable)
+            (looking.add if waits else looking.discard)(repo.name)
+            due[repo.name] = time.monotonic() + (args.poll if waits else args.sweep)
+    with ThreadPoolExecutor(len(repos)) as pool:
+        while True:
+            now, busy = time.monotonic(), {repo.name for repo in running.values()}
+            for repo in repos:
+                if repo.name not in busy and due[repo.name] <= now and not (args.dry_run and repo.name in visits):
+                    running[pool.submit(look_at, repo, args.gitflow_dir, args.dry_run, visits.get(repo.name, Visit()), args.overdue)] = repo
+            busy = {repo.name for repo in running.values()}
+            pause = max(0.01, min([due[repo.name] for repo in repos if repo.name not in busy] + [started + args.patience, now + 5]) - now)
+            if running:
+                take_in(wait(running, timeout=pause, return_when=FIRST_COMPLETED).done)
+            else:
+                time.sleep(pause)
+            released = any(visit.finished for visit in visits.values())
+            out_of_time = time.monotonic() - started >= args.patience
+            if released or out_of_time or not (running if args.dry_run else looking):
+                break
+        take_in(wait(running, timeout=GRACE).done)
+        if running:
+            catalog.stop_commands()
+            wait(running)
+            for repo in running.values():
+                if repo.name in looking:
+                    visits[repo.name] = Visit(waiting=["GitHub did not answer in time"], failed=True, unreadable=True)
+    return visits, [repo for repo in repos if repo.name in looking], out_of_time
+
+
 def run(args):
     """Look at every repo; look again at those still waiting; say what is stuck."""
     if not os.environ.get("GH_TOKEN"):
@@ -577,34 +668,12 @@ def run(args):
     # gh lends git its GH_TOKEN, so plain URLs can push and the token never
     # appears on a command line (or in an error message that quotes one).
     catalog.run("gh", "auth", "setup-git")
-    started, visits = time.monotonic(), {}
-    looking = repos = plugin_repos(catalog.load_catalog(), args.plugin)
+    repos = plugin_repos(catalog.load_catalog(), args.plugin)
     if not repos:
         catalog.report(f"no plugin called {args.plugin!r} in the catalog")
         return 1
-    swept = started
-    while True:
-        overdue = time.monotonic() - started >= args.overdue
-        if time.monotonic() - swept >= args.sweep:
-            looking, swept = repos, time.monotonic()
-        # All at once: a release must not wait for the looks at the other repos.
-        with ThreadPoolExecutor(len(looking)) as pool:
-            looks = list(pool.map(lambda repo: look_at(repo, args.gitflow_dir, args.dry_run,
-                                                       visits.get(repo.name, Visit()), args.overdue), looking))
-        for repo, visit in zip(looking, looks):
-            before = visits.get(repo.name, Visit())
-            visits[repo.name] = visit
-            visit.finished = visit.finished or before.finished
-            for reason in visit.waiting:
-                if reason not in before.waiting:                       # say it once, not every poll
-                    catalog.report(f"{repo.plugin}: waiting — {reason}")
-        looking = [repo for repo in looking
-                   if visits[repo.name].waiting and not (overdue and visits[repo.name].unreadable)]
-        released = any(visit.finished for visit in visits.values())
-        out_of_time = time.monotonic() - started >= args.patience
-        if not looking or released or out_of_time or args.dry_run:
-            break
-        time.sleep(args.poll)
+    visits, looking, out_of_time = watch(repos, args)
+    released = any(visit.finished for visit in visits.values())
     if args.dry_run:
         for repo in repos:
             for reason in visits[repo.name].stuck:
@@ -626,7 +695,8 @@ def run(args):
         elif not visit.waiting and not visit.stuck:
             for plugin in repo.plugins:
                 catalog.clear(plugin)
-    catalog.clear(EVERY_PLUGIN)
+    if not args.plugin:                                          # a run for one plugin knows nothing of the others
+        catalog.clear(EVERY_PLUGIN)
     return 1 if failed else 0
 
 

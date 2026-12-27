@@ -13,7 +13,9 @@
 import json
 import os
 import re
+import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -21,13 +23,55 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / ".claude-plugin" / "marketplace.json"
 EVERY_PLUGIN = "every plugin"     # whose issue it is when the pipeline itself can't work
 TIMEOUT = 300                     # seconds for any one command: a hung one must not hold the run
+LOOKUP = 30                       # seconds for a small question to GitHub
 
 
-def run(*args, check=True, cwd=ROOT, env=None):
+_running, _stopped, _lock = set(), threading.Event(), threading.Lock()
+
+
+def _finish(args, cwd, env, timeout):
+    """Run a command; return (exit code, stdout, stderr). It gets a process group of
+    its own, so that stopping it also stops what it started (git's own helpers)."""
+    with _lock:                                                  # so stop_commands() misses none
+        if _stopped.is_set():
+            raise subprocess.CalledProcessError(-1, args, "", "stopped: it took too long")
+        process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, encoding="utf-8", errors="replace", start_new_session=True)
+        _running.add(process)
+    try:
+        out, err = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _stop(process)
+        process.communicate()
+        raise
+    finally:
+        with _lock:
+            _running.discard(process)
+    return process.returncode, out, err
+
+
+def _stop(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def stop_commands():
+    """Stop every command still running, and start no more: the run is over, and
+    what it cut off is carried on by the next one."""
+    with _lock:
+        _stopped.set()
+        for process in _running:
+            _stop(process)
+
+
+def run(*args, check=True, cwd=ROOT, env=None, timeout=None):
     """Run a command in <cwd>; return its stdout as text."""
-    result = subprocess.run(args, cwd=cwd, capture_output=True, check=check, env=env, timeout=TIMEOUT,
-                            encoding="utf-8", errors="replace")
-    return result.stdout
+    code, out, err = _finish(args, cwd, env, min(timeout or TIMEOUT, TIMEOUT))
+    if check and code != 0:
+        raise subprocess.CalledProcessError(code, args, out, err)
+    return out
 
 
 def run_status(*args, cwd=ROOT, env=None):
@@ -37,11 +81,10 @@ def run_status(*args, cwd=ROOT, env=None):
     refusal, 3 on a conflict), where run()'s raise-on-failure would hide it.
     """
     try:
-        result = subprocess.run(args, cwd=cwd, capture_output=True, env=env, timeout=TIMEOUT,
-                                encoding="utf-8", errors="replace")
+        code, out, err = _finish(args, cwd, env, TIMEOUT)
     except subprocess.TimeoutExpired:
         return 124, f"no answer after {TIMEOUT} seconds"
-    return result.returncode, result.stdout + result.stderr
+    return code, out + err
 
 
 def load_catalog():
@@ -89,6 +132,8 @@ def retrying(action, tries=4, pause=None):
     for attempt in range(tries):
         try:
             return action()
+        except subprocess.TimeoutExpired:                        # it had its time
+            raise
         except subprocess.SubprocessError:
             if attempt == tries - 1:
                 raise

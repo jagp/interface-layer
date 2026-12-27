@@ -4,6 +4,7 @@ a key without write access, answers that lag behind a push. See test_releases.py
 import json
 import os
 import shutil
+import time
 import unittest
 
 import test_releases
@@ -138,7 +139,11 @@ class LiveGitHub(unittest.TestCase):
                     shutil.rmtree(self.world.bare("interface-layer"))
                 self.world.run_pipeline()
                 self.assertFalse(self.world.tagged(name, "1.1.0"), self.world.log)
-                self.assert_alert(name, "before it was tagged")
+                self.assert_alert(name, "before it was tagged", "higher version")
+                self.world.git(name, "update-ref", "refs/heads/develop", self.world.git(name, "rev-parse", "main"))
+                self.world.open_release(name, "1.2.0")
+                self.world.run_pipeline()
+                self.assert_released(name, "1.2.0")
 
     def leftover_catalog_pr(self, by=None):
         """A catalog PR that a run opened and never merged."""
@@ -262,6 +267,68 @@ class LiveGitHub(unittest.TestCase):
         self.world.open_pr("alpha", "release/v1.1.0", "main")
         self.world.run_pipeline()
         self.assert_alert("alpha", "must be named")
+
+    def test_one_repo_that_does_not_answer_holds_up_no_other(self):
+        self.world.plugin("alpha")
+        self.world.plugin("beta")
+        self.world.open_release("alpha", "1.1.0", checks=(PENDING, PENDING, test_releases.GREEN))
+        self.world.build_catalog()
+        git = self.world.folder / "bin" / "git"
+        git.parent.mkdir()
+        git.write_text('#!/bin/bash\ncase "$*" in *jagp/beta*) sleep 600 ;; esac\n'
+                       'PATH="${PATH#*:}" exec git "$@"\n')
+        git.chmod(0o755)
+        for script in ("pipeline.py", "catalog.py"):                                 # as if time went faster
+            file = self.world.catalog / ".github" / "scripts" / script
+            file.write_text(file.read_text().replace("GRACE = 30 ", "GRACE = 1 ").replace("LOOKUP = 30 ", "LOOKUP = 2 "))
+        started = time.monotonic()
+        self.world.run_pipeline(env={"PATH": f"{git.parent}:{self.world.env['PATH']}"})
+        self.assertLess(time.monotonic() - started, 25, self.world.log)
+        self.assertTrue(self.world.tagged("alpha", "1.1.0"), self.world.log)
+        self.assertEqual(self.world.pin("alpha")[0], "1.1.0", self.world.log)
+
+    def test_a_run_for_one_plugin_leaves_the_general_issue_open(self):
+        self.world.plugin("alpha")
+        self.world.build_catalog()
+        found = self.world.folder / "stuck.jsonl"
+        found.write_text(json.dumps({"done": "bump_pins.py"}) + "\n")
+        self.world.script("alerts.py", env={"STUCK_FILE": str(found)})
+        self.world.run_pipeline("--plugin", "alpha")
+        self.assert_alert("every plugin", "cut off")
+        self.world.run_pipeline()
+        self.assertEqual(self.world.open_issues(), [])
+
+    def test_a_required_check_that_starts_late_is_waited_for(self):
+        self.world.plugin("alpha")
+        self.world.open_release("alpha", "1.1.0")
+        self.refuse_next("pr merge", "X Pull request jagp/alpha#1 is not mergeable: the base branch policy prohibits the merge.")
+        self.world.run_pipeline()
+        self.assert_released("alpha", "1.1.0")
+
+    def test_rules_that_are_never_met_get_an_issue(self):
+        self.world.plugin("alpha")
+        self.world.open_release("alpha", "1.1.0")
+        with self.world.changing() as state:
+            state["refuse"] = {"pr merge": "the base branch policy prohibits the merge."}
+        self.world.run_pipeline()
+        self.assert_alert("alpha", "branch rules of main")
+
+    def test_a_hotfix_into_a_protected_release_names_the_branch(self):
+        self.world.plugin("alpha")
+        self.world.open_release("alpha", "2.0.0", checks=(PENDING,))
+        self.world.open_release("alpha", "1.0.1", kind="hotfix")
+        hook = self.world.bare("alpha") / "hooks" / "update"
+        hook.write_text('#!/bin/sh\ncase "$1" in refs/heads/release/*) echo "GH006: Protected branch update failed" >&2; exit 1 ;; esac\n')
+        hook.chmod(0o755)
+        self.world.run_pipeline("--patience", "8")
+        self.assert_alert("alpha", "release/2.0.0 could not be pushed", "GH006")
+
+    def test_a_draft_with_another_name_is_left_alone(self):
+        self.world.plugin("alpha")
+        self.world.git("alpha", "branch", "release/next", "develop")
+        self.world.open_pr("alpha", "release/next", "main", isDraft=True)
+        self.world.run_pipeline()
+        self.assertEqual(self.world.open_issues(), [])
 
 
 if __name__ == "__main__":

@@ -201,9 +201,9 @@ class Sweep(More):
         a = self.world.open_release("alpha", "1.1.0", checks=[PENDING])
         self.world.build_catalog()
         result = []
-        run = threading.Thread(target=lambda: result.append(self.run_out("--overdue", "3")))
+        run = threading.Thread(target=lambda: result.append(self.run_out("--overdue", "7")))
         run.start()
-        time.sleep(3)
+        time.sleep(7)
         self.world.open_release("beta", "1.1.0", checks=[[]])
         time.sleep(1.2)                                   # one sweep has seen it
         self.world.update_pr("alpha", a, checks=[GREEN])

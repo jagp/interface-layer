@@ -25,6 +25,7 @@ import argparse
 import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import catalog                  # shared: catalog.run() (faked in tests), github_repo(), MANIFEST
 from catalog import MANIFEST, ROOT, github_repo
@@ -36,7 +37,7 @@ RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 def release_tags(repo):
     """Map each vX.Y.Z tag to the commit it points at (peeled), via git ls-remote."""
-    out = catalog.run("git", "ls-remote", "--tags", f"https://github.com/{repo}.git")
+    out = catalog.run("git", "ls-remote", "--tags", f"https://github.com/{repo}.git", timeout=catalog.LOOKUP)
     plain, peeled = {}, {}
     for line in out.splitlines():
         sha, ref = line.split("\t")
@@ -60,7 +61,7 @@ def gh_api(path, raw=False):
     args = ["gh", "api", path]
     if raw:
         args += ["-H", "Accept: application/vnd.github.raw"]
-    return catalog.run(*args)
+    return catalog.run(*args, timeout=catalog.LOOKUP)
 
 
 def on_main(repo, sha):
@@ -104,16 +105,16 @@ def find_bumps(manifest, only=None):
         return (github_repo(source) if isinstance(source, dict) else None) or (entry["name"],)
     # With <only>, every plugin of that repo: they are released together.
     wanted = {home(entry)[0] for entry in manifest["plugins"] if not only or entry["name"] == only}
-    found = {"bump": [], "refused": []}
-    for entry in manifest["plugins"]:
-        if home(entry)[0] not in wanted:
-            continue
+    def ask(entry):
         try:
-            answer = catalog.retrying(lambda: find_bump(entry))
+            return catalog.retrying(lambda: find_bump(entry))
         except Exception as error:                           # unreachable, not JSON, not an object, too slow
-            answer = "refused", (entry["name"], f"could not read it: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
-        if answer:
-            found[answer[0]].append(answer[1])
+            return "refused", (entry["name"], f"could not read it: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
+    found = {"bump": [], "refused": []}
+    with ThreadPoolExecutor(8) as pool:                          # one slow repo must not hold up the rest
+        for answer in pool.map(ask, [entry for entry in manifest["plugins"] if home(entry)[0] in wanted]):
+            if answer:
+                found[answer[0]].append(answer[1])
     return found["bump"], found["refused"]
 
 
@@ -211,7 +212,7 @@ def run():
     for name, repo, tag, sha, version in bumps:
         catalog.report(f"bump  {name}: -> {version} ({repo}@{tag}, {sha})")
     for name, reason in refusals:
-        catalog.stuck(name, f"the catalog can't list the new release: {reason}")
+        catalog.stuck(name, f"the catalog can't follow it: {reason}")
     if not bumps and not refusals:
         catalog.report("all pins current")
     failed = False
