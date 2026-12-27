@@ -10,6 +10,7 @@ import argparse
 import base64
 import gzip
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,18 @@ def allowed(spec):
         return True
     ours = {p["name"]: p["source"] for p in json.loads(CATALOG.read_text("utf-8"))["plugins"]}
     return ours.get(spec["name"]) == spec["source"]
+
+
+def patched(spec, folder):
+    """The same plugin with one of lab/patches applied, as a local folder the lab can install."""
+    checkout, source = folder / "checkout", spec["source"]
+    for command in (["init", "-q", str(checkout)], ["-C", str(checkout), "fetch", "-q", "--depth", "1", source["url"], source["sha"]],
+                    ["-C", str(checkout), "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"],
+                    ["-C", str(checkout), "apply", "--whitespace=nowarn", str((HERE / "patches" / spec["_patch"]).resolve())]):
+        subprocess.run(["git", *command], check=True, capture_output=True)
+    root = folder / "root"
+    shutil.copytree(checkout / source.get("path", "."), root / spec["name"], ignore=shutil.ignore_patterns(".git"))
+    return {"name": spec["name"], "description": spec.get("description", ""), "source": "./" + spec["name"], "_root": str(root), "_patch": spec["_patch"]}, checkout
 
 
 def lab_works(folder):
@@ -78,9 +91,12 @@ def main():
             for number, spec in enumerate(specs):
                 home = folder / f"p{number}"
                 try:
+                    checkout = None
+                    if spec.get("_patch"):
+                        spec, checkout = patched(spec, folder / f"patched{number}")
                     record = run_plugin.run_one(spec, home, queue.get("timeout", 180))
                     if queue.get("own_tests"):
-                        record["own_tests"] = own_tests.run_suites(spec, folder / f"t{number}")
+                        record["own_tests"] = own_tests.run_suites(spec, folder / f"t{number}", checkout)
                 except Exception as error:                   # the lab's own crash is never a plugin's bug
                     record = {"plugin": spec["name"], "lab_error": repr(error)}
                 records.append(record)
