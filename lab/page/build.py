@@ -56,6 +56,12 @@ def survey_row(item):
     return row
 
 
+def proof(patch):
+    """One line for a fault that comes and goes, where a single run before and after shows nothing."""
+    path = patch.with_suffix(".proof")
+    return path.read_text("utf-8").strip() if path.exists() else ""
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", nargs="*", default=[])
@@ -79,7 +85,7 @@ def main():
     (out / "six.json").write_text(json.dumps([{"name": n, "results": results.get(n, {}), "defects": defects.get(n, [])} for n in ours], indent=0), encoding="utf-8")
     (out / "fixes.json").write_text(json.dumps([
         {"plugin": plugin, "file": file, "patch": (LAB / "patches" / file).read_text("utf-8"), "text": (LAB / "patches" / file).with_suffix(".md").read_text("utf-8"),
-         "after": {k: {"verdict": v["verdict"], "behaviour": v["behaviour"]} for k, v in cells.items()}, "before": {k: v["verdict"] for k, v in results.get(plugin, {}).items()}}
+         "proof": proof(LAB / "patches" / file), "after": {k: {"verdict": v["verdict"], "behaviour": v["behaviour"]} for k, v in cells.items()}, "before": {k: v["verdict"] for k, v in results.get(plugin, {}).items()}}
         for (plugin, file), cells in fixes.items()]), encoding="utf-8")
     rows = [survey_row(json.loads(p.read_text("utf-8"))) for p in sorted(Path(args.survey, "res").glob("*.json"))] if args.survey else []
     rows.sort(key=lambda r: r["n"].lower())

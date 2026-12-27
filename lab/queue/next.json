@@ -1,7 +1,7 @@
 {
- "batch": "gitflow-repeat-13",
+ "batch": "gitflow-mac-14",
  "systems": [
-  "windows-latest"
+  "macos-latest"
  ],
  "own_tests": false,
  "machines": [
@@ -33,18 +33,6 @@
     "homepage": "https://github.com/jagp/cc-gitflow-regulator",
     "_patch": "cc-gitflow-regulator/release-branch-on-windows.patch"
    }
-  ]
- ],
- "repeat": [
-  [
-   "claude_session_follows_gitflow",
-   10,
-   1
-  ],
-  [
-   "claude_session_follows_gitflow",
-   16,
-   4
   ]
  ]
 }

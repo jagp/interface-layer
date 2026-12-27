@@ -81,7 +81,8 @@ fetch('plugins.json').then(r=>r.json()).then(d=>{rows=d;const c=k=>rows.filter(r
  $('bar').replaceChildren(...K.map(([k,l,v])=>{const e=E('i');e.style.cssText='background:'+v+';width:'+c(k)/rows.length*100+'%';return e}));
  $('key').replaceChildren(...K.filter(([k])=>c(k)).map(([k,l,v])=>{const e=E('div'),b=E('b','',c(k).toLocaleString('en')+' ');b.style.color=v;e.append(b,l);return e}));show()}).catch(()=>{$('sum').textContent='The catalogs did not load. Reload the page to try again.'});
 fetch('fixes.json').then(r=>r.json()).then(F=>{$('fixes').hidden=!F.length;$('fixlist').replaceChildren(...F.map(f=>{const e=E('div','row'),a=E('div'),b=E('div'),first=(f.text.match(/^# (.*)/)||[,''])[1];a.append(E('b','',f.plugin),E('div','',first));
- for(const[k,l]of SYS)if(f.after[k])b.append(E('div','',l+': '+(f.before[k]?WORD[f.before[k]].toLowerCase()+' before, ':'')+WORD[f.after[k].verdict].toLowerCase()+' after'));
+ if(f.proof)b.append(E('div','',f.proof+'.'));
+ for(const[k,l]of SYS)if(f.after[k]&&!f.proof)b.append(E('div','',l+': '+(f.before[k]?WORD[f.before[k]].toLowerCase()+' before, ':'')+WORD[f.after[k].verdict].toLowerCase()+' after'));
  const m=E('details');m.append(E('summary','','Description for the pull request'),E('pre','',f.text));
  const copy=(t,w)=>{const c=E('button','go',t);c.style.margin='10px 10px 0 0';c.onclick=async()=>{try{await navigator.clipboard.writeText(w);c.textContent='Copied'}catch{c.textContent='Copying was refused'}};return c};
  b.append(copy('Copy patch',f.patch),copy('Copy description',f.text),m);e.append(a,b);return e}))}).catch(()=>{});
