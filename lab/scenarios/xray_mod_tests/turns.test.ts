@@ -154,12 +154,10 @@ test('a step whose end row is no longer listed still ends there', async ($, on) 
   await twoSteps(lab)
   await lab.say('of the next turn')
   const [, , , answer] = lab.world.rows
-  // The engine still anchors on a row it no longer lists: read by its old place, never shown.
+  // The engine still anchors on a row it no longer lists: read on from its old place, never shown.
   const place = lab.world.rows.indexOf(answer)
-  const { uuid } = answer
+  lab.world.unlisted[answer.uuid] = place
   lab.world.rows[place] = { ...answer, uuid: 'renamed' }
-  const find = lab.world.rows.findIndex
-  lab.world.rows.findIndex = function (test: Any) { const at = find.call(this, test); return at === -1 && test({ uuid }) ? place : at }
   const ui = await openTurns(lab)
   await press(ui, 'turn/t1')
   await press(ui, 'turn/t1/1')

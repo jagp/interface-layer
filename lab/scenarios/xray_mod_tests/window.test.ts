@@ -100,7 +100,7 @@ test('deferred rows sit under the table, outside the window', async ($, on) => {
 })
 
 test('the divider drags the name column, a click on it resets, and other surfaces keep their fit', async ($, on) => {
-  const lab = stand($, on, { extra: skills('commit') })
+  const lab = stand($, on, { extra: { ...skills('commit'), memoryFiles: [{ path: RULES, tokens: 5 }] } })
   const ui = await lab.open('terminal', 50)
   const [block] = await blocks(ui)
   expect(block!.props.divider).toBe(24)
@@ -117,6 +117,7 @@ test('the divider drags the name column, a click on it resets, and other surface
   await drag(ui, block!.key, 34, 8)
   expect((await blocks(ui))[0]!.props.rows.find((row: Any) => row.press === 'skill').reveal).toBeUndefined() // "Skills" still fits
   expect((await blocks(ui))[0]!.props.rows[1].reveal).toBe('System prompt & tools')
+  expect((await blocks(ui))[0]!.props.rows.find((row: Any) => row.press === 'memory').reveal).toBe('Memory files')
   await drag(ui, block!.key, 8, 900)
   expect((await blocks(ui))[0]!.props.divider).toBe(60)
   await ui.pointer({ type: 'down', x: 60, y: 1, button: 'left', in: block!.key })
@@ -197,7 +198,7 @@ for (const [setting, href] of [['claudectl', 'claudectl://open/C:/Users/me/My%20
 for (const [surface, name] of [['terminal', ''], ['mobile', ''], ['terminal', 'long-'.repeat(20)]] as const) {
   test(`on ${surface} hundreds of open ${name && 'long-named '}rows draw their top within the engine's limit`, async ($, on) => {
     const lab = stand($, on, { extra: skills(...Array.from({ length: 900 }, (_, index) => `skill-${name}${index}`)) })
-    const ui = await lab.open(surface, 60)
+    const ui = await lab.open(surface, surface === 'mobile' ? 40 : 60) // on a phone each line weighs most when it is short
     await press(ui, 'skill')
     const all = await screen(ui)
     expect(all).toContain('skill-')
@@ -269,6 +270,16 @@ test('an open item closes for a past window, link and all', async ($, on) => {
   await ui.press({ key: 'scrub-older' })
   expect(await viewport(ui, 'item')).toBeUndefined()
   expect(await links(ui)).toEqual([])
+  await ui.unmount()
+})
+
+test('a past window has no shift log for the wheel to move', async ($, on) => {
+  const lab = stand($, on)
+  await turn(lab, 't1', 20_000)
+  for (let index = 0; index < 12; index += 1) await lab.step('sub', index, { agentId: `agent-${index}` })
+  const ui = await lab.open()
+  await ui.press({ key: 'scrub-older' })
+  for (const row of [73, 78]) expect(await lab.wheel(row, 1)).toBe(true)
   await ui.unmount()
 })
 

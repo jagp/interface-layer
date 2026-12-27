@@ -9,7 +9,6 @@ checks use real sessions and, on Windows, the claudectl:// link handler itself.
 import os
 import re
 import shutil
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -162,23 +161,29 @@ def register_script_writes_what_the_readme_says(ctx):
 
 
 def handler_opens_only_safe_addresses(ctx):
-    """The link handler opens local files and refuses network paths and unknown actions (Windows)"""
-    if ctx.system != "windows":
-        return None                          # Windows PowerShell and Explorer only
+    """The link handler opens local files and refuses network paths and unknown actions"""
+    shell = shutil.which("powershell.exe" if ctx.system == "windows" else "pwsh", path=ctx.env.get("PATH"))
+    if not shell:
+        return None                          # no PowerShell here to run the handler with
     folder = ctx.folder("My Rules")
     target = folder / "a #1.md"
     target.write_text("x", "utf-8")
 
     def click(address):
-        done = ctx.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+        done = ctx.run([shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                         ctx.root / "claudectl" / "claudectl-handler.ps1", address], folder, timeout=90, env={"CLAUDECTL_DRYRUN": "1"})
         return done["exit"], done["out"].strip()
 
     from urllib.parse import quote
     drive, rest = str(target)[:2], str(target)[2:].replace(os.sep, "/")
-    code, said = click(f"claudectl://open/{drive}{quote(rest)}")
-    if code != 0 or f"path={target}" not in said or "file=True" not in said:
-        return f"opening a file with a space and # in its path: exit {code}, {said}"
+    if ctx.system == "windows":
+        code, said = click(f"claudectl://open/{drive}{quote(rest)}")
+        if code != 0 or f"path={target}" not in said or "file=True" not in said:
+            return f"opening a file with a space and # in its path: exit {code}, {said}"
+    else:                                    # no drive letters here: only how the address is read can be seen
+        code, said = click("claudectl://open/C:/My%20Rules/a%20%231.md")
+        if code != 0 or "path=C:\\My Rules\\a #1.md" not in said:
+            return f"an address with a space and # in it was read as: exit {code}, {said}"
     for address, why in (("claudectl://open///host/share/x", "a network path"), ("claudectl://open/relative/x", "a relative path"),
                          ("claudectl://run/calc", "an unknown action"), ("claudectl://tip/x/do/" + quote("https://example.com", safe=""), "a tip that runs something else"),
                          ("claudectl://copy/" + "x" * 4097, "a clipboard flood")):

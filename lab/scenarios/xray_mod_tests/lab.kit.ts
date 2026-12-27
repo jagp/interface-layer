@@ -36,6 +36,7 @@ export const newWorld = () => ({
   counts: [] as string[], //                   the detail of every count asked for
   rows: [] as Any[], //                        what $.session.messages() lists
   afterRead: undefined as undefined | (() => void), // runs once a read is answered
+  unlisted: {} as Record<string, number>, //  where rows stood that are anchors still, but listed no more
   denied: false, //                            the transcript refuses reads
   reads: [] as Any[], //                       every transcript read's arguments
   api: [] as Any[], //                         the Messages API form
@@ -81,7 +82,7 @@ export const stand = ($: Engine, on: On, change: Partial<World> = {}) => {
     if (e.agentId) return { value: world.own[e.agentId] ?? { deny: 'gone' } }
     if (world.denied) return { value: { deny: 'compacted' } }
     if (e.after === undefined) return { value: world.rows.slice(-(e.last ?? 4096)) }
-    const index = world.rows.findIndex(row => row.uuid === e.after)
+    const index = world.unlisted[e.after] ?? world.rows.findIndex(row => row.uuid === e.after)
     const listed = index === -1 ? { deny: 'no such row' } : world.rows.slice(index + 1)
     world.afterRead?.()
     return { value: listed }
