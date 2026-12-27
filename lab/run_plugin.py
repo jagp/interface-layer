@@ -30,7 +30,7 @@ import fake_model
 WINDOWS = os.name == "nt"
 KEEP_ENV = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PROGRAMFILES", "PROGRAMFILES(X86)",
             "PROGRAMDATA", "COMMONPROGRAMFILES", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "LANG",
-            "PSMODULEPATH", "SHELL", "USER", "USERNAME", "LOGNAME",
+            "PSMODULEPATH", "PSMODULEANALYSISCACHEPATH", "ALLUSERSPROFILE", "PUBLIC", "COMPUTERNAME", "PROGRAMW6432", "COMMONPROGRAMW6432", "SHELL", "USER", "USERNAME", "LOGNAME",
             # only set where a proxy is the sole way out; never holds a key on CI machines
             "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO"}
 SECRET = re.compile(r"(gh[pousr]_\w{20,}|sk-[\w-]{20,}|AKIA\w{16})")
@@ -54,8 +54,8 @@ def clean_env(home, base_url):
     if WINDOWS:
         env.update(APPDATA=str(home / "AppData" / "Roaming"), LOCALAPPDATA=str(home / "AppData" / "Local"),
                    HOMEDRIVE=home.drive, HOMEPATH=str(home)[len(home.drive):])
-        # CI machines carry hundreds of extra PowerShell modules. In a new profile every
-        # PowerShell start would scan them all (20 s each); a normal PC has only these.
+        # Only the module folders a normal PC has. PSMODULEANALYSISCACHEPATH (kept above) is
+        # the CI machine's ready index of them; without it every PowerShell start takes 20 s.
         env["PSMODULEPATH"] = ";".join([os.environ.get("ProgramFiles", "C:\\Program Files") + "\\WindowsPowerShell\\Modules",
                                         os.environ.get("SystemRoot", "C:\\Windows") + "\\System32\\WindowsPowerShell\\v1.0\\Modules"])
         env = {k: v for k, v in env.items() if k != "PSModulePath"}
