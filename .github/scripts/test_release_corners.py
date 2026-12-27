@@ -373,7 +373,7 @@ class ClosedTooEarly(More):
         self.world.plugin("alpha")
         self.world.open_release("alpha", "1.1.0")
         self.world.build_catalog()
-        self.change(refuse={"pr merge jagp/interface-layer": "x"}, before={"pr merge jagp/interface-layer": ["exit 1"]})
+        self.change(refuse={"pr merge jagp/interface-layer": "x"}, before={"pr merge jagp/interface-layer": ["exit 1"] * 4})
         self.world.run_pipeline()
         self.assertEqual(len(self.issues("alpha")), 1, self.world.log)
         self.push_commit("beta", "main", ".claude-plugin/plugin.json", "[]\n")

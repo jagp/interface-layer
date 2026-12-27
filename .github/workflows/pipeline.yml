@@ -73,6 +73,7 @@ jobs:
           repository: jagp/cc-gitflow-regulator
           ref: ${{ steps.gitflow.outputs.sha }}
           path: gitflow
+          persist-credentials: false
       - name: Move plugin releases along
         id: move
         env:
@@ -87,14 +88,15 @@ jobs:
           PLUGIN: ${{ inputs.plugin }}
           MODE: ${{ inputs.dry_run && '--dry-run' || '--open-prs --merge' }}
         run: python3 .github/scripts/bump_pins.py --plugin "$PLUGIN" $MODE
+      - name: Start another run for the plugins still waiting
+        if: always() && steps.move.outputs.again == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pipeline.yml --ref "$GITHUB_REF_NAME"
+      # Last, so that it also hears about a step above that failed.
       - name: Open or close issues for stuck releases
         if: always() && !inputs.dry_run
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_STATUS: ${{ job.status }}
         run: python3 .github/scripts/alerts.py
-      - name: Start another run for the plugins still waiting
-        if: always() && steps.move.outputs.again == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pipeline.yml --ref "$GITHUB_REF_NAME"

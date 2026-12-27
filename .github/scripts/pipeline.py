@@ -42,20 +42,23 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 import bump_pins
 import catalog
+from catalog import EVERY_PLUGIN
 
 VERSION_BRANCH = re.compile(r"^(release|hotfix)/(\d+\.\d+\.\d+)$")
 PRODUCTION, INTEGRATION = "main", "develop"
 BACK_MERGE_TARGETS = re.compile(r"^(develop|release/\d+\.\d+\.\d+)$")
 PASSING_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 NAMED_REFUSALS = {2, 3}           # finish-release.sh: 2 refused, 3 merge conflict
-EVERY_PLUGIN = "every plugin"     # whose issue it is when the pipeline itself can't work
+MISNAMED = re.compile(r"^(release|hotfix)/")   # meant as a release, but not named X.Y.Z
 PAGE_DAYS = 14                    # how long after its merge a release still gets a missing GitHub page
 AFTERCARE_DAYS = 90               # how long after its merge a release is still looked after
+NO_ACCESS = re.compile(r"not accessible by|base branch policy|admin rights|protected branch|GH006|GH013|denied to|write access", re.I)
 MANY = "200"                      # gh lists 30 unless told otherwise, and a release must not hide behind them
 
 
@@ -110,10 +113,11 @@ def checks_state(rollup):
     pass. An empty list (no CI) or only skipped checks (nothing actually ran)
     is "none", never a pass.
     """
-    # A cancelled run that was started again: GitHub lists both, the later one counts.
+    # A cancelled run that was started again: GitHub lists both, the later one counts,
+    # also while it is still queued (it has no start time yet) or running.
     def rerun(item):
         return item.get("conclusion") == "CANCELLED" and any(
-            other.get("conclusion") == "SUCCESS" and other.get("startedAt", "") > item.get("startedAt", "")
+            (other.get("status") != "COMPLETED" or other.get("startedAt", "") > item.get("startedAt", ""))
             and (other.get("workflowName"), other.get("name")) == (item.get("workflowName"), item.get("name"))
             for other in rollup if item.get("name"))
     states = set()
@@ -154,7 +158,7 @@ def version_problem(repo, version, sha):
                 return f"{path} is missing"
             raise
         if found != version:
-            return f"{path} says {found}, not {version}"
+            return f"{path} says {found!r}, not {version}"
     return None
 
 
@@ -212,6 +216,11 @@ def merge_move_prs(repo, dry_run, visit, before, overdue_after):
     listed = json.loads(catalog.run("gh", "pr", "list", "--repo", repo.name, "--state", "open", "--limit", MANY,
                                     "--json", "number,headRefName,baseRefName,isCrossRepository"))
     moves = sorted((pr for pr in listed if is_move_pr(pr)), key=landing_order)
+    for pr in listed:
+        if (not pr.get("isCrossRepository") and pr["baseRefName"] == PRODUCTION and MISNAMED.match(pr["headRefName"])
+                and not VERSION_BRANCH.match(pr["headRefName"])):
+            visit.stuck.append(f"#{pr['number']} {pr['headRefName']} -> {PRODUCTION}: the branch must be named "
+                               "release/X.Y.Z or hotfix/X.Y.Z, so the pipeline leaves it alone")
     landed = held = False
     for pr in moves:
         number, about = str(pr["number"]), f"#{pr['number']} {pr['headRefName']} -> {pr['baseRefName']}"
@@ -265,6 +274,10 @@ def merge_move_prs(repo, dry_run, visit, before, overdue_after):
                 continue
             code, output = catalog.run_status("gh", "pr", "merge", number, "--repo", repo.name, "--merge",
                                               "--match-head-commit", state["headRefOid"])
+            if code != 0 and NO_ACCESS.search(output):
+                held = held or into_main
+                visit.stuck.append(f"{about}: PIPELINE_TOKEN may not merge it: {output.strip()[-300:]}")
+                continue
             if code != 0:
                 held = held or into_main
                 visit.waiting.append(f"{about}: the merge failed: {output.strip()[-300:]}")
@@ -359,11 +372,21 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
         visit.stuck.append(f"{branch}: GitHub names no merge commit for #{release['number']}; finish it locally")
         return False
     with tempfile.TemporaryDirectory(prefix=f"pipeline-{repo.plugin}-") as clone:
-        catalog.run("git", "clone", "-q", f"https://github.com/{repo.name}.git", clone)
+        # Without symlinks: the gitflow scripts write to files in this clone while the
+        # key is around, and a link in a plugin repo could point them outside its files.
+        catalog.run("git", "clone", "-q", "-c", "core.symlinks=false", f"https://github.com/{repo.name}.git", clone)
         for key, value in (("user.name", "github-actions[bot]"),
                            ("user.email", "41898282+github-actions[bot]@users.noreply.github.com"),
                            ("gitflow.testCommand", "true")):
             catalog.run("git", "-C", clone, "config", key, value)
+        off_main = f"{branch}: #{release['number']} was merged, but {{}} on {PRODUCTION} before it was tagged. Nothing was released"
+        if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", release["merge"], f"origin/{PRODUCTION}")[0] != 0:
+            visit.stuck.append(off_main.format("its merge is no longer"))
+            return False
+        if catalog.run("git", "-C", clone, "log", "--fixed-strings", f"--grep=This reverts commit {release['merge']}",
+                       "--format=%H", f"{release['merge']}..origin/{PRODUCTION}").strip():
+            visit.stuck.append(off_main.format("reverted"))
+            return False
         back_into_main = prepare_clone(repo, clone, release) == {PRODUCTION}
         if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", branch, PRODUCTION)[0] != 0:
             visit.stuck.append(f"{branch}: #{release['number']} was squashed or rebased, not merged with a merge commit, so it "
@@ -396,13 +419,25 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
             return False
         code, output = step(finish_script, kind, "finish")
         if code != 0:
+            if "could not push" in output:                        # gitflow keeps git's reason to itself: ask git
+                pushed, why = catalog.run_status("git", "-C", clone, "push", "origin", INTEGRATION)
+                if pushed != 0:
+                    line = f"{branch} is merged but not tagged: {INTEGRATION} could not be pushed: {why.strip()[-300:]}"
+                    if visit.waiting:
+                        visit.waiting.pop()
+                    if NO_ACCESS.search(why):
+                        visit.stuck.append(line)
+                    else:
+                        visit.waiting.append(line)
             return False
         if f"ask: push-tag v{version}" not in output:
             visit.stuck.append(f"{branch}: finish ended without offering the tag push; finish it locally")
             return False
-        if step(finish_script, kind, "publish")[0] != 0:
+        # Publish can be repeated: a refused tag push is most often over in seconds.
+        if not catalog.eventually(lambda: catalog.run_status("bash", finish_script, kind, "publish", cwd=clone, env=env)[0] == 0,
+                                  tries=3) and step(finish_script, kind, "publish")[0] != 0:
             return False
-        if bump_pins.release_tags(repo.name).get(f"v{version}") != release["merge"]:
+        if not catalog.eventually(lambda: bump_pins.release_tags(repo.name).get(f"v{version}") == release["merge"]):
             visit.stuck.append(f"{branch}: v{version} is not on origin at the merge of #{release['number']}")
             return False
         remote = re.search(r"^ask: delete-remote (\S+) (\S+)", output, re.M)
@@ -443,7 +478,8 @@ def aftercare(repo, merged, dry_run, visit):
              catalog.run("git", "ls-remote", "--heads", f"https://github.com/{repo.name}.git").splitlines() if "\t" in line}
     # A hotfix may have gone back into an open release instead.
     targets = [INTEGRATION, *(sorted(release_branches(repo)[0]) if release["kind"] == "hotfix" else [])]
-    if INTEGRATION in heads and not any(contains(repo, target, sha) for target in targets for sha in (release["headRefOid"], tags[newest])):
+    if INTEGRATION in heads and not catalog.eventually(
+            lambda: any(contains(repo, target, sha) for target in targets for sha in (release["headRefOid"], tags[newest]))):
         visit.stuck.append(f"{newest} is out, but it was never merged back into {INTEGRATION}")
 
 
@@ -525,9 +561,9 @@ def arguments(argv):
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--plugin", default="")
     parser.add_argument("--gitflow-dir", default="gitflow", help="cc-gitflow-regulator checkout")
-    parser.add_argument("--poll", type=float, default=20, help="seconds between looks")
+    parser.add_argument("--poll", type=float, default=10, help="seconds between looks")
     parser.add_argument("--patience", type=float, default=2700, help="seconds to keep looking")
-    parser.add_argument("--sweep", type=float, default=120, help="seconds between looks at the repos that weren't waiting")
+    parser.add_argument("--sweep", type=float, default=30, help="seconds between looks at the repos that weren't waiting")
     parser.add_argument("--overdue", type=float, default=300,
                         help="seconds: a PR with no check by then has no CI, a repo not readable by then is down")
     return parser.parse_args(argv)
@@ -551,9 +587,13 @@ def run(args):
         overdue = time.monotonic() - started >= args.overdue
         if time.monotonic() - swept >= args.sweep:
             looking, swept = repos, time.monotonic()
-        for repo in looking:
+        # All at once: a release must not wait for the looks at the other repos.
+        with ThreadPoolExecutor(len(looking)) as pool:
+            looks = list(pool.map(lambda repo: look_at(repo, args.gitflow_dir, args.dry_run,
+                                                       visits.get(repo.name, Visit()), args.overdue), looking))
+        for repo, visit in zip(looking, looks):
             before = visits.get(repo.name, Visit())
-            visit = visits[repo.name] = look_at(repo, args.gitflow_dir, args.dry_run, before, args.overdue)
+            visits[repo.name] = visit
             visit.finished = visit.finished or before.finished
             for reason in visit.waiting:
                 if reason not in before.waiting:                       # say it once, not every poll
@@ -569,7 +609,7 @@ def run(args):
         for repo in repos:
             for reason in visits[repo.name].stuck:
                 catalog.report(f"{repo.plugin}: would be stuck — {reason}")
-        return 0
+        return 1 if any(visit.unreadable for visit in visits.values()) else 0
     another_run = released and bool(looking) and not out_of_time
     if another_run and os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
@@ -594,10 +634,12 @@ def main(argv=None):
     """run(), but a crash gets an issue too: nothing was released, and nobody would know."""
     args = arguments(argv)
     try:
-        return run(args)
+        code = run(args)
     except Exception as error:
         catalog.stuck(EVERY_PLUGIN, f"the pipeline stopped before it was done: {reason_of(error)}")
-        return 1
+        code = 1
+    catalog.done("pipeline.py")
+    return code
 
 
 if __name__ == "__main__":

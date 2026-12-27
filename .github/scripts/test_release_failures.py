@@ -430,7 +430,7 @@ class Several(Base):
         self.two_in_one_repo()
         self.open_both()
         self.world.build_catalog()
-        self.change(before={"pr merge jagp/interface-layer": [":", "exit 1"]})   # beta's catalog PR fails once
+        self.change(before={"pr merge jagp/interface-layer": [":", *["exit 1"] * 4]})   # beta's catalog PR fails for a whole run
         self.world.run_pipeline()
         self.assertEqual(len(self.issues("beta")), 1, self.world.log)
         self.world.run_pipeline()

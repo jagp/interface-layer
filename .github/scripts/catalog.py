@@ -14,10 +14,12 @@ import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / ".claude-plugin" / "marketplace.json"
+EVERY_PLUGIN = "every plugin"     # whose issue it is when the pipeline itself can't work
 TIMEOUT = 300                     # seconds for any one command: a hung one must not hold the run
 
 
@@ -65,8 +67,38 @@ def github_repo(source):
     return None
 
 
+def eventually(true, tries=4, pause=None):
+    """Ask again until <true>() is true: GitHub can lag a few seconds behind a push."""
+    pause = float(os.environ.get("RETRY_SECONDS", 4)) if pause is None else pause
+    for attempt in range(tries):
+        try:
+            if true():
+                return True
+        except subprocess.SubprocessError:
+            if attempt == tries - 1:
+                raise
+        if attempt < tries - 1:
+            time.sleep(pause)
+    return False
+
+
+def retrying(action, tries=4, pause=None):
+    """action(), tried again when a command in it fails: most of GitHub's refusals
+    pass within seconds. The last failure is raised."""
+    pause = float(os.environ.get("RETRY_SECONDS", 4)) if pause is None else pause
+    for attempt in range(tries):
+        try:
+            return action()
+        except subprocess.SubprocessError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(pause)
+
+
 def report(line):
-    """One line of what happened: to the log, and to the run summary on GitHub."""
+    """One line of what happened: to the log, and to the run summary on GitHub.
+    Always one line: text from a plugin repo must not print a workflow command."""
+    line = " ".join(str(line).split())
     print(line, flush=True)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -87,6 +119,11 @@ def stuck(plugin, reason):
     report(f"{plugin}: STUCK — {reason}")
     print(f"::warning::{plugin}: {' '.join(reason.split())}", flush=True)
     note(plugin=plugin, stuck=reason)
+
+
+def done(script):
+    """<script> came to its end. Without this line alerts.py knows it was cut off."""
+    note(done=script)
 
 
 def clear(plugin):

@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,7 +39,7 @@ class World:
                           "[init]\n\tdefaultBranch = main\n[protocol \"file\"]\n\tallow = always\n[gc]\n\tauto = 0\n")
         self.env = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_", "CC_GITFLOW"))},
                     "PATH": f"{HERE}{os.pathsep}{os.environ['PATH']}", "FAKE_GITHUB": str(self.github),
-                    "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1", "GH_TOKEN": "fake",
+                    "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1", "GH_TOKEN": "fake", "RETRY_SECONDS": "0.1",
                     "TMPDIR": str(self.folder / "tmp")}
         self.save({"prs": {}, "issues": [], "releases": {}, "refuse": {}})
         self.entries = []
@@ -152,17 +153,19 @@ class World:
         self.outputs.append(f"$ {name} {' '.join(arguments)} -> {done.returncode}\n{done.stdout}{done.stderr}")
         return done.returncode
 
-    def run_pipeline(self, *arguments, env=None):
-        """The steps of pipeline.yml, in its order. Returns each script's exit code."""
+    def run_pipeline(self, *arguments, env=None, waits=("--poll", "0.05", "--patience", "20", "--overdue", "1", "--sweep", "0.5")):
+        """The steps of pipeline.yml, in its order. Returns each script's exit code.
+        <waits> are short for the tests; () keeps the real ones."""
         if not self.catalog.exists():
             self.build_catalog()
         self.sh("git", "checkout", "-q", "main", cwd=self.catalog)
         self.sh("git", "pull", "-q", "origin", "main", cwd=self.catalog)
         env = {"STUCK_FILE": str(self.folder / "stuck.jsonl"), **(env or {})}
         Path(env["STUCK_FILE"]).unlink(missing_ok=True)
-        codes = {"pipeline": self.script("pipeline.py", "--gitflow-dir", str(self.gitflow), "--poll", "0.05",
-                                         "--patience", "20", "--overdue", "1", "--sweep", "0.5", *arguments, env=env)}
-        codes["bump"] = self.script("bump_pins.py", "--open-prs", "--merge", env=env)
+        codes = {"pipeline": self.script("pipeline.py", "--gitflow-dir", str(self.gitflow), *waits, *arguments, env=env)}
+        plugin = arguments[arguments.index("--plugin") + 1] if "--plugin" in arguments else ""
+        codes["bump"] = self.script("bump_pins.py", "--plugin", plugin, "--open-prs", "--merge", env=env)
+        self.listed_at = time.monotonic()
         codes["alerts"] = self.script("alerts.py", env=env)
         return codes
 
