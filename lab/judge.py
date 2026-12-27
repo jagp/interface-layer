@@ -105,6 +105,8 @@ def judge(record):
     for item in record.get("checks") or []:
         if item["kind"] == "missing_file_in_text":
             out["notes"].append(f"{item['file']} mentions {item['detail']}, which is not in the plugin")
+        elif item["kind"] == "windows_line_endings":           # harmful only where the script is really started, and then its hook fails
+            out["notes"].append(f"{item['detail']} has Windows line endings")
         elif item["kind"] == "does_not_parse_here":
             out["notes"].append(f"{item['file']} does not parse here (newer Python only, or a file the plugin may not use)")
         else:

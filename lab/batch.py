@@ -39,7 +39,7 @@ def patched(spec, folder):
     checkout, source = folder / "checkout", spec["source"]
     for command in (["init", "-q", str(checkout)], ["-C", str(checkout), "fetch", "-q", "--depth", "1", source["url"], source["sha"]],
                     ["-C", str(checkout), "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"],
-                    ["-C", str(checkout), "apply", "--whitespace=nowarn", str((HERE / "patches" / spec["_patch"]).resolve())]):
+                    ["-C", str(checkout), "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str((HERE / "patches" / spec["_patch"]).resolve())]):
         subprocess.run(["git", *command], check=True, capture_output=True)
     root = folder / "root"
     shutil.copytree(checkout / source.get("path", "."), root / spec["name"], ignore=shutil.ignore_patterns(".git"))
