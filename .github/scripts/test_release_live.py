@@ -180,6 +180,8 @@ class LiveGitHub(unittest.TestCase):
         self.world.run_pipeline()
         self.assertTrue(self.world.tagged("alpha", "1.0.1"), self.world.log)
         self.assertTrue(self.world.contains("alpha", "develop", "v1.0.1"))
+        # 1.1.0 is still not out: its issue stays the same one.
+        self.assertEqual([issue["number"] for issue in self.world.state()["issues"] if issue["state"] == "OPEN"], [1], self.world.log)
 
     def leftover_catalog_pr(self, by=None):
         """A catalog PR that a run opened and never merged."""

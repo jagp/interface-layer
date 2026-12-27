@@ -84,7 +84,7 @@ class Visit:
     stuck: list = field(default_factory=list)     # needs a human
     green: dict = field(default_factory=dict)     # PR number -> (head, how many checks), all passed
     unchecked: dict = field(default_factory=dict) # PR number -> (head, since when), no check has started
-    withdrawn: list = field(default_factory=list) # merged, then taken back by a human
+    withdrawn: dict = field(default_factory=dict) # version -> reason: merged, then taken back by a human
     reverted: bool = False                        # ... at least one of them with a revert on main
     blocked: dict = field(default_factory=dict)   # PR number -> (head, since when), main's rules refuse it
     finished: bool = False                        # a release went all the way out
@@ -438,9 +438,10 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
             visit.reverted = visit.reverted or how == "reverted"
             way_out = (f"revert that revert on {PRODUCTION}, and it goes out" if how == "reverted" else
                        "open a release with a higher version; it is not held up, and closes this issue")
-            visit.withdrawn.append(f"{branch}: #{release['number']} was merged, then {how} {'on ' if how == 'reverted' else ''}{PRODUCTION} "
+            visit.withdrawn[version] = (f"{branch}: #{release['number']} was merged, then {how} {'on ' if how == 'reverted' else ''}{PRODUCTION} "
                                    f"before it was tagged. Nothing was released. To ship it after all, {way_out}")
             return False
+        visit.withdrawn.pop(version, None)
         back_into_main = prepare_clone(repo, clone, release) == {PRODUCTION}
         if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", branch, PRODUCTION)[0] != 0:
             visit.stuck.append(f"{branch}: #{release['number']} was squashed or rebased, not merged with a merge commit, so it "
@@ -590,10 +591,9 @@ def look_at(repo, gitflow_dir, dry_run, before, overdue_after):
         """(what had landed, is the way free?, what comes after the one just finished)"""
         landed = releases_to_finish(repo, merged_releases(repo))
         for place, release in enumerate(landed):
-            taken = len(visit.withdrawn)
             if finish_release(repo, release, gitflow_dir, dry_run, visit):
                 return landed, True, landed[place + 1:]
-            if len(visit.withdrawn) == taken:                    # not out, and not taken back either
+            if release["version"] not in visit.withdrawn:        # not out, and not taken back either
                 return landed, False, []
         return landed, True, []                                  # nothing landed, or all of it taken back
     try:
@@ -602,14 +602,14 @@ def look_at(repo, gitflow_dir, dry_run, before, overdue_after):
         if free and not following:
             moves, just_landed = merge_move_prs(repo, dry_run, visit, before, overdue_after)
             if just_landed:
-                visit.withdrawn.clear()                          # looked at again
                 finish_landed()
                 if not visit.finished and not visit.stuck and not visit.waiting:
                     visit.waiting.append("merged into main; waiting for GitHub to list it")
         elif following:
             visit.waiting.append(f"{following[0]['headRefName']} is next")
-        if not visit.finished:                                   # a newer release settles it
-            visit.stuck.extend(visit.withdrawn)
+        if visit.withdrawn:                                      # until a higher version is out
+            newest = bump_pins.version_key(newest_release(repo))
+            visit.stuck.extend(reason for version, reason in visit.withdrawn.items() if bump_pins.version_key(f"v{version}") > newest)
         aftercare(repo, merged_releases(repo), dry_run, visit)
         if not moves and not landed and not visit.stuck:
             catalog.report(f"{repo.plugin}: nothing to move")          # a quiet run still says it ran
