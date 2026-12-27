@@ -6,7 +6,9 @@ World folder (env FAKE_GITHUB):
   state.json            {"prs": {repo: [pr, ...]}, "issues": [...], "releases": {repo: [tag]},
                          "refuse": {"<subcommand>": "message"}}
 A PR's checks may be a list of steps: each `pr view` moves to the next one, so
-a test can say "pending twice, then green". Only the calls the catalog scripts
+a test can say "pending twice, then green". With "green_at" (seconds since 1970)
+they follow the clock instead: the first step until then, the last one after.
+FAKE_LATENCY makes every call take that many seconds, as on the real GitHub. Only the calls the catalog scripts
 and the gitflow scripts make are supported; anything else exits 64.
 """
 import fcntl
@@ -14,6 +16,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,10 +63,11 @@ def show(value):
         die(f"fake gh: unsupported --jq {jq}", 64)
 
 
+time.sleep(float(os.environ.get("FAKE_LATENCY", 0)))
 lock = open(WORLD / "lock", "w")
 fcntl.flock(lock, fcntl.LOCK_EX)
 state = json.loads((WORLD / "state.json").read_text())
-command = " ".join(args[:2])
+command = " ".join(args[:2]) if args[0] != "api" else "api " + "/".join(args[1].split("/")[:4])
 with open(WORLD / "calls.log", "a") as log:
     log.write(json.dumps(args) + "\n")
 if command in state.get("refuse", {}):
@@ -89,7 +93,7 @@ meanwhile = once("before", f"{command} {current_repo()}" if args[0] == "pr" else
 if meanwhile:
     done = subprocess.run(["bash", "-ec", meanwhile], text=True, capture_output=True)
     if done.returncode:
-        die(f"fake gh: 'before' script failed: {done.stderr}", 64)
+        die(done.stderr.strip())
 # Real gh: a repo that is gone (or not visible to the token) is an error, never an empty list.
 if args[0] == "pr" and not (WORLD / f"{current_repo()}.git").exists():
     die(f"GraphQL: Could not resolve to a Repository with the name '{current_repo()}'. (repository)")
@@ -101,7 +105,8 @@ def prs(repo):
 
 def find_pr(repo, key):
     for item in reversed(prs(repo)):
-        if key in (str(item["number"]), item["headRefName"]):
+        # As real gh: a branch name never finds a fork's PR.
+        if key in (str(item["number"]), item["url"]) or (key == item["headRefName"] and not item["isCrossRepository"]):
             return item
     die(f"no pull requests found for {key}")
 
@@ -143,7 +148,9 @@ elif command == "pr view":
     head_of(repo, item)
     steps = item.setdefault("checks", [[]])
     view = dict(item, statusCheckRollup=steps[0], mergeable=item.get("mergeable", "MERGEABLE"), isDraft=item.get("isDraft", False))
-    if len(steps) > 1:
+    if "green_at" in item:
+        view["statusCheckRollup"] = steps[-1 if time.time() >= item["green_at"] else 0]
+    elif len(steps) > 1:
         steps.pop(0)
     show(view)
 elif command == "pr create":
@@ -177,8 +184,15 @@ elif command == "issue list":
     show([i for i in state["issues"] if i["state"] == "OPEN"])
 elif command == "issue create":
     number = len(state["issues"]) + 1
-    state["issues"].append({"number": number, "title": option("--title"), "body": option("--body"), "state": "OPEN", "comments": []})
+    state["issues"].append({"number": number, "title": option("--title"), "body": option("--body"), "state": "OPEN", "comments": [], "assignees": []})
+    if option("--assignee") and state.pop("assign_fails", None):         # real gh assigns in a second call
+        (WORLD / "state.json").write_text(json.dumps(state, indent=1))
+        die("GraphQL: could not assign user")
+    state["issues"][-1]["assignees"] = [{"login": option("--assignee")}] if option("--assignee") else []
     print(f"https://github.com/{HOME_REPO}/issues/{number}")
+elif command == "issue edit":
+    issue = next(i for i in state["issues"] if str(i["number"]) == args[2])
+    issue["assignees"] = [{"login": option("--add-assignee")}]
 elif command in ("issue comment", "issue close"):
     issue = next(i for i in state["issues"] if str(i["number"]) == args[2])
     text = option("--body") or option("--comment")

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Real git, but each call that would go over the network first takes
+# FAKE_LATENCY seconds (testing/world.py puts this folder first on PATH).
+if [ -n "${FAKE_LATENCY:-}" ]; then
+  for word in "$@"; do
+    case "$word" in clone|fetch|push|ls-remote|pull) sleep "$FAKE_LATENCY"; break ;; esac
+  done
+fi
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PATH="${PATH//"$here":/}" exec git "$@"

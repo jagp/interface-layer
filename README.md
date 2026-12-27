@@ -49,8 +49,9 @@ or a subfolder of one, it does five things:
 2. **Finishes a landed release.** After a release PR merges into `main`, it runs
    the gitflow plugin's own `finish-release.sh`: tag `vX.Y.Z`, merge back, push,
    and publish the GitHub Release. The gitflow plugin used is the version this
-   catalog pins. Tests aren't run again, because CI already passed on that
-   exact commit.
+   catalog pins. Tests aren't run again: the pipeline only merges once they passed,
+   and merging by hand is your own go-ahead. A merge that is taken back off `main`
+   before it is tagged isn't released.
 3. **Bumps the pin.** It moves the entry to the newest release, but only when
    the tag is a strict `vX.Y.Z`, the tagged commit is on the plugin's `main`,
    and that commit's `plugin.json` says the same version.
@@ -84,15 +85,20 @@ GITFLOW_DIR=<cc-gitflow-regulator checkout> python -m unittest discover -s .gith
 python .github/scripts/testing/replay.py --gitflow-dir <cc-gitflow-regulator checkout>
 ```
 
+With `--timed` it uses the real waiting times and a slow GitHub, and fails when a release
+is listed two minutes or more after its tests passed. CI runs that too, and rehearses a run
+against the real GitHub without changing anything.
+
 ### Setup
 
 - **Start it from `/finish-release`.** Once per computer, with a cc-gitflow-regulator
   newer than 1.3.0 and `gh` logged in:
 
   ```text
-  git config --global gitflow.release.prOpenedCommand "gh workflow run pipeline.yml -R jagp/interface-layer"
+  git config --global gitflow.release.prOpenedCommand "gh workflow enable pipeline.yml -R jagp/interface-layer; gh workflow run pipeline.yml -R jagp/interface-layer"
   ```
 
+  (`enable`, because GitHub switches the workflow off after 60 days without a commit here.)
   It runs for every repo you release with that plugin. For one that isn't listed here,
   the run finds nothing to do. Without this setting, start the pipeline by hand after
   opening the release PR, or wait for the schedule.
@@ -102,7 +108,12 @@ python .github/scripts/testing/replay.py --gitflow-dir <cc-gitflow-regulator che
   settings → Fine-grained tokens) with:
   - repository access: only the listed plugin repos
   - permissions: Contents read/write, Pull requests read/write, Workflows
-    read/write, Checks read, Commit statuses read
+    read/write, Commit statuses read
+
+  Fine-grained tokens can't be given access to checks, so the pipeline can only see
+  them in **public** plugin repos. Give the token an end date and renew it before then;
+  a refused token gets an issue. Anyone who can push a branch to this repo can use the
+  secret from a workflow there.
 
   Store it in this repo as the Actions secret **`PIPELINE_TOKEN`**. Without it,
   steps 1-2 are skipped, pin bumps still run, and an issue says so.

@@ -20,9 +20,10 @@ class Main(unittest.TestCase):
         with mock.patch.object(bump_pins, "find_bumps", lambda *a: (BUMPS, [])), \
              mock.patch.object(bump_pins, "open_pr", open_pr), \
              mock.patch.object(catalog, "report", lines.append), \
+             mock.patch.dict("os.environ", RETRY_SECONDS="0"), \
              mock.patch("sys.argv", ["bump_pins.py", "--open-prs", "--merge"]):
             code = bump_pins.main()
-        self.assertEqual(opened, ["a", "b"])
+        self.assertEqual(opened, ["a"] * 4 + ["b"])                             # tried again, then the next
         self.assertEqual(code, 1)
         self.assertTrue(any(line.startswith("bump  a:") for line in lines))      # summary lines
         self.assertTrue(any("a:" in line and "not mergeable" in line for line in lines))

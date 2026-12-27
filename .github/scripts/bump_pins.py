@@ -24,8 +24,8 @@ Exit code 1 means at least one plugin was refused; the others still proceed.
 import argparse
 import json
 import re
-import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import catalog                  # shared: catalog.run() (faked in tests), github_repo(), MANIFEST
 from catalog import MANIFEST, ROOT, github_repo
@@ -37,7 +37,7 @@ RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 def release_tags(repo):
     """Map each vX.Y.Z tag to the commit it points at (peeled), via git ls-remote."""
-    out = catalog.run("git", "ls-remote", "--tags", f"https://github.com/{repo}.git")
+    out = catalog.run("git", "ls-remote", "--tags", f"https://github.com/{repo}.git", timeout=catalog.LOOKUP)
     plain, peeled = {}, {}
     for line in out.splitlines():
         sha, ref = line.split("\t")
@@ -61,7 +61,7 @@ def gh_api(path, raw=False):
     args = ["gh", "api", path]
     if raw:
         args += ["-H", "Accept: application/vnd.github.raw"]
-    return catalog.run(*args)
+    return catalog.run(*args, timeout=catalog.LOOKUP)
 
 
 def on_main(repo, sha):
@@ -100,17 +100,26 @@ def find_bump(entry):
 def find_bumps(manifest, only=None):
     """(bumps, refusals) over the whole catalog, see find_bump. An entry whose
     repo or plugin.json can't be read is a refusal, and never stops the others."""
-    found = {"bump": [], "refused": []}
-    for entry in manifest["plugins"]:
-        if only and entry["name"] != only:
-            continue
+    def home(entry):
+        source = entry.get("source")
+        return (github_repo(source) if isinstance(source, dict) else None) or (entry["name"],)
+    # With <only>, every plugin of that repo: they are released together.
+    wanted = {home(entry)[0] for entry in manifest["plugins"] if not only or entry["name"] == only}
+    def ask(entry):
         try:
-            answer = find_bump(entry)
+            return catalog.retrying(lambda: find_bump(entry))
         except Exception as error:                           # unreachable, not JSON, not an object, too slow
-            answer = "refused", (entry["name"], f"could not read it: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
-        if answer:
-            found[answer[0]].append(answer[1])
+            return "refused", (entry["name"], f"could not read it: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
+    found = {"bump": [], "refused": []}
+    with ThreadPoolExecutor(8) as pool:                          # one slow repo must not hold up the rest
+        for answer in pool.map(ask, [entry for entry in manifest["plugins"] if home(entry)[0] in wanted]):
+            if answer:
+                found[answer[0]].append(answer[1])
     return found["bump"], found["refused"]
+
+
+class OtherWork(Exception):
+    """The bump's branch holds commits this script did not make."""
 
 
 def apply_bump(bump):
@@ -139,27 +148,57 @@ def open_pr(bump, merge=False):
     """
     name, repo, tag, sha, version = bump
     branch = f"feature/bump-{name}-{version}"
-    catalog.run("git", "fetch", "-q", "origin", BASE_BRANCH)
-    catalog.run("git", "checkout", "-q", "-B", branch, f"origin/{BASE_BRANCH}")
+    catalog.run("git", "fetch", "-q", "--prune", "origin")
+    main = f"origin/{BASE_BRANCH}"
+    catalog.run("git", "checkout", "-q", "-B", branch, main)
     apply_bump(bump)
     catalog.run("git", "add", str(MANIFEST), str(README))
     if not catalog.run("git", "status", "--porcelain", "--untracked-files=no").strip():
-        catalog.report(f"{name}: already pinned to {tag} by someone else")
+        catalog.report(f"{name}: already pinned to {tag}")
         return
     catalog.run("git", "commit", "-q", "-m", f"feat: pin {name} to {version}\n\n{repo}@{tag} ({sha}).")
-    catalog.run("git", "push", "-q", "--force-with-lease", "origin", branch)
-    already_open = catalog.run("gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number", "--jq", "length").strip()
-    if already_open == "0":
+    if catalog.run("git", "for-each-ref", f"refs/remotes/origin/{branch}").strip():
+        # Left by a run that didn't get to the merge. Never forced: build on it, with
+        # the files as they should be now. Someone else's commits there are theirs.
+        me = catalog.run("git", "config", "user.email").strip()
+        authors = set(catalog.run("git", "log", "--no-merges", "--format=%ae", f"{main}..origin/{branch}").split())
+        if authors - {me}:
+            raise OtherWork(f"{branch} holds commits that are not the pipeline's. Merge or delete that branch")
+        if (catalog.run_status("git", "diff", "--quiet", f"origin/{branch}", "HEAD")[0] == 0
+                and catalog.run_status("git", "merge-base", "--is-ancestor", main, f"origin/{branch}")[0] == 0):
+            joined = f"origin/{branch}"                      # it is all there already
+        else:
+            joined = catalog.run("git", "commit-tree", "HEAD^{tree}", "-p", f"origin/{branch}", "-p", "HEAD",
+                                 "-m", f"feat: pin {name} to {version}, on today's catalog").strip()
+        catalog.run("git", "reset", "-q", "--hard", joined)
+    catalog.run("git", "push", "-q", "origin", branch)
+    head = catalog.run("git", "rev-parse", "HEAD").strip()
+    listed = json.loads(catalog.run("gh", "pr", "list", "--head", branch, "--base", BASE_BRANCH, "--state", "open",
+                                    "--json", "number,isCrossRepository"))
+    # Not a fork's: anyone can open a PR from a branch with this name.
+    pr = next((str(listing["number"]) for listing in listed if not listing["isCrossRepository"]), None)
+    if not pr:
         body = (f"Moves `{name}` to `{tag}`.\n\n- version: `{version}`\n- ref: `{tag}`\n- sha: `{sha}`\n\n"
                 f"The commit is on `{repo}@{BASE_BRANCH}` and its `plugin.json` says `{version}`.\n\n"
                 "Opened by `.github/workflows/pipeline.yml`.")
-        catalog.run("gh", "pr", "create", "--base", BASE_BRANCH, "--head", branch,
-            "--title", f"feat: pin {name} to {version}", "--body", body)
+        pr = catalog.run("gh", "pr", "create", "--base", BASE_BRANCH, "--head", branch,
+                         "--title", f"feat: pin {name} to {version}", "--body", body).strip()       # its URL
     if merge:
-        catalog.run("gh", "pr", "merge", branch, "--merge", "--delete-branch")
+        catalog.run("gh", "pr", "merge", pr, "--merge", "--delete-branch", "--match-head-commit", head)
 
 
 def main():
+    """run(), but a crash gets an issue too: a release would be out and not listed."""
+    try:
+        code = run()
+    except Exception as error:
+        catalog.stuck(catalog.EVERY_PLUGIN, f"the catalog could not be updated: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
+        code = 1
+    catalog.done("bump_pins.py")
+    return code
+
+
+def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--open-prs", action="store_true")
@@ -173,15 +212,15 @@ def main():
     for name, repo, tag, sha, version in bumps:
         catalog.report(f"bump  {name}: -> {version} ({repo}@{tag}, {sha})")
     for name, reason in refusals:
-        catalog.stuck(name, f"the catalog can't list the new release: {reason}")
+        catalog.stuck(name, f"the catalog can't follow it: {reason}")
     if not bumps and not refusals:
         catalog.report("all pins current")
     failed = False
     if args.open_prs:
         for bump in bumps:
             try:                                   # one stuck bump never blocks the others
-                open_pr(bump, merge=args.merge)
-            except subprocess.SubprocessError as error:
+                catalog.retrying(lambda: open_pr(bump, merge=args.merge))   # it can pick up its own PR
+            except Exception as error:
                 catalog.stuck(bump[0], f"released, but its catalog pull request failed: {(getattr(error, 'stderr', '') or str(error)).strip()[-300:]}")
                 failed = True
     return 1 if refusals or failed else 0

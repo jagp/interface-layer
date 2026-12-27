@@ -14,23 +14,40 @@ refused one of these; the others still go out, and the next run tries again.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
 import catalog
 
 TITLE = "Release stuck: {}"
+MARK = "\n\n<!-- release pipeline -->"         # which comments are ours
+SCRIPTS = ("pipeline.py", "bump_pins.py")     # each says when it is done (catalog.done)
 FOOTER = "\n\nThe release pipeline opened this and closes it once the release goes through."
 
 
 def findings(path):
-    """{plugin: [reasons]}, from the lines of STUCK_FILE; no reasons means clear."""
-    found = {}
+    """{plugin: [reasons]}, from the lines of STUCK_FILE; no reasons means clear.
+    A script that never said it was done was cut off, and nobody knows what it missed."""
+    found, cut_off = {}, set(SCRIPTS)
     if os.path.exists(path):
         with open(path, encoding="utf-8") as handle:
             for entry in map(json.loads, handle):
+                if "done" in entry:
+                    cut_off.discard(entry["done"])
+                    continue
                 found.setdefault(entry["plugin"], []).extend([entry["stuck"]] if entry.get("stuck") else [])
+        if cut_off:
+            found.setdefault(catalog.EVERY_PLUGIN, []).append(
+                f"{' and '.join(sorted(cut_off))} was cut off before the end, so a release may be half out. The next run carries on "
+                "from there: start it now with Actions > pipeline > Run workflow, or wait for the schedule")
     return found
+
+
+def gist(text):
+    """<text> without what GitHub makes new each time: request ids and times."""
+    return re.sub(r"(?i)\d{4}-\d\d-\d\d[T ][\d:.]+Z?|request id:? *\S+|\b[0-9A-F]{4,}(?:[:-][0-9A-F]{2,})+\b", "",
+                  text.replace("\r\n", "\n"))
 
 
 def run_link():
@@ -51,19 +68,24 @@ def update(issue, title, reasons):
                     *(["--assignee", owner] if owner else []))
         catalog.report(f"opened an issue: {title}")
     else:
-        said = [issue["body"], *(c["body"] if isinstance(c, dict) else c for c in issue["comments"])]
-        if not said[-1].replace("\r\n", "\n").startswith(text):
-            catalog.run("gh", "issue", "comment", str(issue["number"]), "--body", text + run_link())
+        owner = os.environ.get("GITHUB_REPOSITORY_OWNER")
+        if owner and not issue.get("assignees"):                 # gh assigns after creating, and that can fail alone
+            catalog.run("gh", "issue", "edit", str(issue["number"]), "--add-assignee", owner)
+        comments = (c["body"] if isinstance(c, dict) else c for c in issue["comments"])
+        said = [issue["body"], *(comment for comment in comments if MARK.strip() in comment)]
+        if not gist(said[-1]).startswith(gist(text)):
+            catalog.run("gh", "issue", "comment", str(issue["number"]), "--body", text + run_link() + MARK)
 
 
 def main():
     found = findings(os.environ.get("STUCK_FILE", ""))
-    if not found and os.environ.get("JOB_STATUS") == "failure":
-        found = {"every plugin": ["the pipeline failed before it could look at any plugin"]}
+    if not any(found.values()) and os.environ.get("JOB_STATUS") in ("failure", "cancelled"):
+        found[catalog.EVERY_PLUGIN] = ["the pipeline's run failed, and not over any one plugin: see the run"
+                                       if found else "the pipeline failed before it could look at any plugin"]
     if not found:
         return 0
     listed = json.loads(catalog.run("gh", "issue", "list", "--state", "open", "--limit", "100",
-                                    "--json", "number,title,body,comments,author"))
+                                    "--json", "number,title,body,comments,author,assignees"))
     # Only the pipeline's own: anyone can open an issue with the same title.
     issues = {issue["title"]: issue for issue in listed if issue.get("author", {}).get("is_bot", True)}
     failed = False
