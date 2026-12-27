@@ -32,9 +32,15 @@ jobs:
           python3 .github/scripts/pipeline.py --dry-run --gitflow-dir "$PWD/gitflow"
           python3 .github/scripts/bump_pins.py --dry-run
 
+  # The slow files each get a runner of their own; "replay" is every past release
+  # again, and how long each takes.
   test:
     if: "!startsWith(github.head_ref || github.ref_name, 'feature/bump-')"
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [replay, test_releases, test_release_corners, test_release_failures, test_release_live, the rest]
     steps:
       - uses: actions/checkout@v4
       # The release tests run the real gitflow scripts, at the version the
@@ -49,9 +55,14 @@ jobs:
           repository: jagp/cc-gitflow-regulator
           ref: ${{ steps.gitflow.outputs.sha }}
           path: gitflow
-      - name: Every past release again, and how long each takes
-        run: python3 .github/scripts/testing/replay.py --timed --gitflow-dir "$PWD/gitflow"
       - name: Tests
         env:
           GITFLOW_DIR: ${{ github.workspace }}/gitflow
-        run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+          PART: ${{ matrix.part }}
+        run: |
+          cd .github/scripts
+          case "$PART" in
+            replay) python3 testing/replay.py --timed --gitflow-dir "$GITFLOW_DIR" ;;
+            "the rest") python3 -m unittest -v $(ls test_*.py | grep -v '^test_release' | sed 's/\.py$//') ;;
+            *) python3 -m unittest -v "$PART" ;;
+          esac

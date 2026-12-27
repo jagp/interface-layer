@@ -379,13 +379,13 @@ def finish_release(repo, release, gitflow_dir, dry_run, visit):
                            ("user.email", "41898282+github-actions[bot]@users.noreply.github.com"),
                            ("gitflow.testCommand", "true")):
             catalog.run("git", "-C", clone, "config", key, value)
-        off_main = f"{branch}: #{release['number']} was merged, but {{}} on {PRODUCTION} before it was tagged. Nothing was released"
+        off_main = f"{branch}: #{release['number']} was merged, then {{}} {PRODUCTION} before it was tagged. Nothing was released"
         if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", release["merge"], f"origin/{PRODUCTION}")[0] != 0:
-            visit.stuck.append(off_main.format("its merge is no longer"))
+            visit.stuck.append(off_main.format("taken off"))
             return False
         if catalog.run("git", "-C", clone, "log", "--fixed-strings", f"--grep=This reverts commit {release['merge']}",
                        "--format=%H", f"{release['merge']}..origin/{PRODUCTION}").strip():
-            visit.stuck.append(off_main.format("reverted"))
+            visit.stuck.append(off_main.format("reverted on"))
             return False
         back_into_main = prepare_clone(repo, clone, release) == {PRODUCTION}
         if catalog.run_status("git", "-C", clone, "merge-base", "--is-ancestor", branch, PRODUCTION)[0] != 0:
