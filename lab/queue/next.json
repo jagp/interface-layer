@@ -1,26 +1,12 @@
 {
- "batch": "omnilog-patch-2",
+ "batch": "gitflow-10",
  "systems": [
-  "windows-latest",
-  "macos-latest"
+  "ubuntu-latest",
+  "macos-latest",
+  "windows-latest"
  ],
- "own_tests": true,
+ "own_tests": false,
  "machines": [
-  [
-   {
-    "name": "omnilog",
-    "description": "Append-only action log for Claude Code: hooks write one ASCII line to .claude/.omnilog/.omnilog.md per tool call, per response (with real token cost), and per subagent finish.",
-    "version": "1.1.0",
-    "source": {
-     "source": "url",
-     "url": "https://github.com/jagp/omnilog.git",
-     "ref": "v1.1.0",
-     "sha": "9a1e718c589ef9ebce8a5ccf1cc04b3e9e2067bb"
-    },
-    "homepage": "https://github.com/jagp/omnilog",
-    "_patch": "omnilog/linux-mac.patch"
-   }
-  ],
   [
    {
     "name": "cc-gitflow-regulator",
