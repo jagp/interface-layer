@@ -76,7 +76,8 @@ def clean_env(home, base_url):
         for name in NOT_ON_UNIX:
             (shims / name).write_text(f"#!/bin/sh\necho 'sh: {name}: command not found' >&2\nexit 127\n")
             (shims / name).chmod(0o755)
-        if any(shutil.which(name) for name in NOT_ON_UNIX):
+        # LAB_ALLOW_POWERSHELL=1: let a stand-in through, to test a PowerShell plugin away from Windows.
+        if any(shutil.which(name) for name in NOT_ON_UNIX) and not os.environ.get("LAB_ALLOW_POWERSHELL"):
             env["PATH"] = f"{shims}{os.pathsep}{env['PATH']}"
     return env
 
