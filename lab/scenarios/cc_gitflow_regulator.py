@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -52,7 +52,8 @@ case "$command" in
 esac
 exit 0
 '''
-NOTIFIER = '#!/usr/bin/env bash\nprintf "%s\\n" "NAME ${TOAST_TITLE:-} ${TOAST_BODY:-} $*" >> "$ALERTS"\n'
+# One line per alert: on Windows the arguments hold a whole PowerShell script.
+NOTIFIER = '#!/usr/bin/env bash\necho "$(printf "%s" "NAME ${TOAST_TITLE:-} ${TOAST_BODY:-} $*" | tr "\\r\\n" "  ")" >> "$ALERTS"\n'
 
 # What macOS tools do differently, for the Linux runs: counts padded with spaces,
 # sed -i that needs a suffix, no grep -P, no GNU date -d.
@@ -92,7 +93,7 @@ def find_bash(env):
 
 
 def tools_without(folder, env, missing, shims=None):
-    """A PATH holding every program of this machine but the missing ones (Linux only)."""
+    """A PATH holding every program on env's PATH but the missing ones (not for Windows)."""
     folder.mkdir(parents=True)
     for place in env["PATH"].split(os.pathsep):
         for item in Path(place).iterdir() if Path(place).is_dir() else []:
@@ -104,6 +105,20 @@ def tools_without(folder, env, missing, shims=None):
         (folder / name).unlink()
         program(folder, name, "#!/usr/bin/env bash\n" + body.replace("REAL", f'"{real}"') + "\n")
     return str(folder)
+
+
+def without_powershell(folder, env):
+    """GitHub's Macs have a powershell.exe, which the lab hides behind one that only fails. The
+    plugin takes either for Windows. People's Macs have none, so take it off the PATH altogether."""
+    if WINDOWS:
+        return env
+    places = []
+    for number, place in enumerate(env["PATH"].split(os.pathsep)):
+        hidden = {"powershell", "powershell.exe"}
+        if any((Path(place) / name).exists() for name in hidden):
+            place = tools_without(folder / str(number), {"PATH": place}, hidden)
+        places.append(place)
+    return {**env, "PATH": os.pathsep.join(places)}
 
 
 # --- projects -----------------------------------------------------------------------------
@@ -222,6 +237,11 @@ class Repo:
     def refs(self):
         """Everything a read-only step must leave alone, here and on origin."""
         return self.git("for-each-ref"), self.branch(), self.git("status", "--porcelain"), self.origin_refs()
+
+    def own_refs(self):
+        """The same without the copies of origin's branches, which any fetch may update: git 2.48
+        and later also adds origin/HEAD."""
+        return self.git("for-each-ref", "refs/heads", "refs/tags"), *self.refs()[1:]
 
     def origin_refs(self):
         return self.git("for-each-ref", at=self.origin)
@@ -352,7 +372,14 @@ class Case:
     """Collects what went wrong in one check."""
 
     def __init__(self, ctx, kit):
-        self.ctx, self.kit, self.count, self.problems = ctx, kit, 0, []
+        self.ctx, self.kit, self.count, self.problems, self.outputs = ctx, kit, 0, [], []
+
+    def verdict(self):
+        """The lab keeps the end of a long message, so what the scripts said comes first and the facts last."""
+        facts = [p if len(p) <= 400 else p[:300] + " ... " + p[-95:] for p in self.problems[:6]]
+        if len(self.problems) > 6:
+            facts.append(f"and {len(self.problems) - 6} more")
+        return "\n".join([*self.outputs[:3], *facts]) or None
 
     def repo(self, kind="plain"):
         self.count += 1
@@ -363,19 +390,30 @@ class Case:
             self.problems.append(problem)
 
     def same(self, got, wanted, what):
-        self.want(got == wanted, f"{what}: expected {wanted!r}, got {got!r}")
+        if got == wanted:
+            return
+        if isinstance(got, tuple) and isinstance(wanted, tuple) and len(got) == len(wanted):
+            pairs = [(w, g, f" (value {n} of {len(got)})") for n, (w, g) in enumerate(zip(wanted, got), 1) if w != g]
+        else:
+            pairs = [(wanted, got, "")]
+        for w, g, place in pairs:                    # of long texts, only the lines that differ
+            if isinstance(w, str) and isinstance(g, str) and "\n" in w + g and set(w.splitlines()) != set(g.splitlines()):
+                w, g = ([line for line in one.splitlines() if line not in other.splitlines()] for one, other in ((w, g), (g, w)))
+            self.problems.append(f"{what}{place}: expected {w!r}, got {g!r}")
 
     def tells(self, what, done, code, *texts, never=()):
         """The exit code, and what the user gets to read."""
-        shown = done["all"].strip()[-500:]
+        before = len(self.problems)
         if done["exit"] != code:
-            self.problems.append(f"{what}: exit code {done['exit']}, expected {code}. It said: {shown}")
+            self.problems.append(f"{what}: exit code {done['exit']}, expected {code}")
         for text in texts:
             if not (text.search(done["all"]) if isinstance(text, re.Pattern) else text in done["all"]):
-                self.problems.append(f"{what}: does not say {getattr(text, 'pattern', text)!r}. It said: {shown}")
+                self.problems.append(f"{what}: does not say {getattr(text, 'pattern', text)!r}")
         for text in never:
             if text in done["all"]:
-                self.problems.append(f"{what}: should not say {text!r}. It said: {shown}")
+                self.problems.append(f"{what}: should not say {text!r}")
+        if len(self.problems) > before:
+            self.outputs.append(f"[{what} said: {done['all'].strip()[-600:]}]")
 
     def silent(self, what, done):
         self.want(done["exit"] == 0 and not done["all"].strip(), f"{what}: expected silence and exit code 0, got {done['exit']}: {done['all'].strip()[-300:]}")
@@ -396,15 +434,21 @@ STARTED, LOCK = {}, threading.Lock()
 
 
 def shared(function):
-    """Register a check. The first one called starts all of them in threads."""
+    """Register a check. The first one called starts them all: the real Claude Code session by
+    itself, because Claude Code gives a session-end hook only 1.5 s, then the others in threads."""
     @functools.wraps(function)
     def check(ctx):
         home = ctx.home.parent
         with LOCK:
             if home not in STARTED:
-                kit = Kit(ctx, home / "kit")
+                env = without_powershell(home / "path", ctx.env)
+                kit = Kit(type(ctx)(ctx.root, home, env, ctx.system), home / "kit")
                 pool = ThreadPoolExecutor(min(8, 2 * (os.cpu_count() or 2)))
-                STARTED[home] = {one.__name__: pool.submit(alone, one.__wrapped__, type(ctx)(ctx.root, home / one.__name__, ctx.env, ctx.system), kit) for one in CHECKS}
+                STARTED[home] = {}
+                for one in CHECKS:
+                    STARTED[home][one.__name__] = pool.submit(alone, one.__wrapped__, type(ctx)(ctx.root, home / one.__name__, env, ctx.system), kit)
+                    if one is CHECKS[0]:
+                        wait(STARTED[home].values())
                 pool.shutdown(wait=False)
         return STARTED[home][function.__name__].result()
     CHECKS.append(check)
@@ -418,7 +462,7 @@ def alone(function, ctx, kit):
         function(case)
     except RuntimeError as error:                 # a git step of the check's own story failed
         case.problems.append(f"could not go on: {error}")
-    return "; ".join(case.problems) or None
+    return case.verdict()
 
 
 # =========================== inside Claude Code ===========================================
@@ -447,6 +491,8 @@ def claude_session_follows_gitflow(case):
         case.same(r.git("log", "-1", "--format=%s", "feature/login"), "feat: login", "last commit on feature/login")
     path = r.at / TREES / "login"
     case.want(path.is_dir(), "the worktree is gone after the session")
+    # 1.3.0 really fails this on Windows: its session-end hook first waits for the PowerShell alert
+    # and only then frees the branch, and Claude Code cancels that hook after 1.5 s.
     if path.is_dir():
         case.same(r.branch(at=path), "", "branch still held by the worktree after the session")
     for event in seen["hooks_log"]:
@@ -713,6 +759,7 @@ def alert_works_on_each_desktop(case):
         r = case.repo()
         watch(r, tool)
         r.hook("end", r.tree("q", "main", 'feature/q"q'))
+        case.same(len(alerts(r)), 1, f"alerts through {tool}")
         seen = " ".join(alerts(r))
         case.want(tool in seen and "Claude: work ready" in seen, f"{tool} was not used: {seen!r}")
         case.want(('q\\"q' if tool == "osascript" else 'q"q') in seen, f"{tool} got the branch as {seen!r}")
@@ -785,10 +832,10 @@ def prune_deletes_only_landed_branches(case):
     r.feature("wip")
     r.feature("unpushed")
     r.merge("feature/unpushed")
-    before = r.refs()
+    before = r.own_refs()                         # the plan fetches first, as the script's header says
     case.tells("plan", r.prune("plan"), 0, "plan: delete feature/done (in origin/develop)", "plan: delete hotfix/0.0.1", "feature/busy is merged but checked out",
                never=["delete feature/wip", "delete feature/fresh", "delete feature/early", "delete feature/unpushed", "delete dev", "delete feature/busy"])
-    case.same(r.refs(), before, "branches after a plan")
+    case.same(r.own_refs(), before, "branches after a plan")
     case.tells("run", r.prune("run"), 0, "deleted feature/done (its work is in origin/develop)", "deleted hotfix/0.0.1",
                re.compile(r"feature/busy is merged but checked out at .*busy.*/finish-feature feature/busy"),
                re.compile(r"feature/lent is merged but checked out at .*lent.*switch off it"))

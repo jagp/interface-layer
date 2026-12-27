@@ -51,6 +51,17 @@ def real_folder(path):
     return Path(str(path.resolve()).removeprefix("\\\\?\\"))
 
 
+def without_programs(place, copy, names):
+    """place itself, or, if it holds one of names, a folder of links to everything else in it."""
+    if not any((Path(place) / name).exists() for name in names):
+        return place
+    copy.mkdir(parents=True, exist_ok=True)
+    for item in Path(place).iterdir():
+        if item.name not in names and not (copy / item.name).is_symlink():
+            (copy / item.name).symlink_to(item)
+    return str(copy)
+
+
 def clean_env(home, base_url):
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
     temp = home / "tmp"
@@ -70,15 +81,12 @@ def clean_env(home, base_url):
         for key in ("APPDATA", "LOCALAPPDATA"):
             Path(env[key]).mkdir(parents=True, exist_ok=True)
     else:
-        # CI images add programs a user's Mac or Linux machine does not have; hide them.
-        shims = home / "hidden"
-        shims.mkdir(exist_ok=True)
-        for name in NOT_ON_UNIX:
-            (shims / name).write_text(f"#!/bin/sh\necho 'sh: {name}: command not found' >&2\nexit 127\n")
-            (shims / name).chmod(0o755)
-        # LAB_ALLOW_POWERSHELL=1: let a stand-in through, to test a PowerShell plugin away from Windows.
-        if any(shutil.which(name) for name in NOT_ON_UNIX) and not os.environ.get("LAB_ALLOW_POWERSHELL"):
-            env["PATH"] = f"{shims}{os.pathsep}{env['PATH']}"
+        # CI images add programs a user's Mac or Linux machine does not have. Take them off PATH
+        # altogether: a stand-in that only fails would still be found by "command -v".
+        # LAB_ALLOW_POWERSHELL=1 lets a real one through, to test a PowerShell plugin away from Windows.
+        if not os.environ.get("LAB_ALLOW_POWERSHELL"):
+            env["PATH"] = os.pathsep.join(without_programs(place, home / "path" / str(number), NOT_ON_UNIX)
+                                          for number, place in enumerate(env["PATH"].split(os.pathsep)))
     return env
 
 
