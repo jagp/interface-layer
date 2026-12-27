@@ -93,6 +93,10 @@ def judge(record):
     out = {"plugin": record["plugin"], "os": record["os"], "claude": record.get("claude"), "seconds": record.get("seconds"),
            "failures": [], "untested": [], "notes": [], "fired": {}, "servers_ok": [], "commands": len(record.get("commands") or [])}
     installed = record.get("install") or {}
+    if installed.get("stage") == "catalog":                  # the lab's own catalog was refused: not the plugin's doing
+        out["untested"].append({"where": "install", "why": "the lab could not offer it: " + (installed.get("message") or "")[-300:]})
+        out["verdict"] = "untested"
+        return out
     if not installed.get("ok"):
         gone = re.search(r"not found|could not read Username|Authentication failed|does not exist|404|403", installed.get("message", ""), re.I)
         out["failures"].append(failure("install_failed", "install", installed.get("message"), source_gone=bool(gone)))
