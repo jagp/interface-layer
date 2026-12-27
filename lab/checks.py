@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT_REF = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?[\"']?((?:[/\\][\w.@+-]+)+)")
+DATA_FILE = re.compile(r"(^|/)node_modules(/|$)|(^|/)\.[^/]*$|\.(json|jsonl|db|sqlite3?|log|txt|ya?ml|toml|pid|lock)$", re.I)
 SKIP = {"node_modules", ".git", "dist", "build", "vendor", ".venv", "tests", "test"}
 MAX_FILES = 400
 
@@ -17,18 +18,22 @@ MAX_FILES = 400
 def syntax_error(path, env):
     """The parse error of one script, or None. Uses the interpreter's own syntax check."""
     suffix = path.suffix.lower()
+    if suffix != ".json":                                   # the first line decides, not the name
+        shebang = path.read_bytes()[:120].split(b"\n")[0]
+        if shebang.startswith(b"#!"):
+            suffix = (".py" if b"python" in shebang else ".sh" if re.search(rb"\b(ba)?sh\b", shebang) else ".js" if b"node" in shebang else "")
     if suffix == ".py":
         command = [sys.executable, "-I", "-c", "import ast,sys;ast.parse(open(sys.argv[1],'rb').read())", str(path)]
     elif suffix in (".js", ".mjs", ".cjs") and shutil.which("node"):
         command = ["node", "--check", str(path)]
     elif suffix in (".sh", ".bash") and shutil.which("bash") and os.name != "nt":
-        first = path.read_bytes()[:80].split(b"\n")[0]
-        if b"zsh" in first or b"fish" in first:
-            return None
         command = ["bash", "-n", str(path)]
     elif suffix == ".json":
         try:
-            json.loads(path.read_text("utf-8-sig"))
+            text = path.read_text("utf-8-sig")
+            if (path.parent / text.strip()).is_file():     # a link, checked out as plain text
+                return None
+            json.loads(text)
         except ValueError as error:
             return str(error)
         except OSError:
@@ -75,6 +80,8 @@ def check_folder(root, env):
         target = target.rstrip(".")
         wired = source.suffix == ".json"
         wired_files.add(target)
+        if DATA_FILE.search(target):
+            continue                                        # written by the plugin or its user later
         if not (root / target).exists():
             add("missing_file" if wired else "missing_file_in_text", name, target)
         elif wired and target.endswith(".sh") and (root / target).read_bytes()[:200].split(b"\n")[0].endswith(b"\r"):
@@ -91,7 +98,8 @@ def check_folder(root, env):
             continue
         error = syntax_error(path, env)
         if error:
-            used = path.suffix == ".json" or path.relative_to(root).as_posix() in wired_files or parts[0] in ("hooks", "skills", "scripts", "commands")
+            # Only files that Claude Code starts: skills also carry templates that aren't meant to parse.
+            used = path.suffix == ".json" or path.relative_to(root).as_posix() in wired_files
             newer = "multiple exception types must be parenthesized" in error      # fine from Python 3.14 on
             add("does_not_parse" if used and not newer else "does_not_parse_here", path.relative_to(root).as_posix(), error)
     return found
