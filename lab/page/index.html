@@ -38,6 +38,7 @@ input,select{font:16px Figtree,Arial,sans-serif;min-height:46px;border:2px solid
 <main>
 <section class="band"><div class="in"><h1 id="title">Your six plugins on three systems</h1><p id="lead" class="soft">Loading results…</p>
 <div id="board"></div><div id="detail" aria-live="polite"></div></div></section>
+<section class="band" id="defs" hidden style="padding-top:0"><div class="in"><h2>Wrong behaviour that no crash reveals</h2><p class="soft">Agents read each plugin's documentation, tried what it promises, and reproduced these in the released versions. They aren't counted as "breaks" above.</p><div id="deflist"></div></div></section>
 <section class="band ask"><div class="in"><div><h2>What I need from you</h2><p>May I run other people's plugins? Until you say yes, the lab refuses every plugin that isn't yours.</p>
 <blockquote id="yes">Yes, run the public plugins on GitHub's throwaway machines.</blockquote><button class="go" id="copy">Copy this reply</button></div>
 <div><h3>What a yes covers</h3><ul><li>Machines that GitHub deletes after each job, started from your public repository, at no charge.</li><li>No keys, accounts or files of yours on them. The job's GitHub token can only read.</li><li>Results stay encrypted and reach only this private page. Making them public would be a separate yes.</li><li>The risk that stays: if a plugin misbehaves on such a machine, the activity comes from your GitHub account. GitHub also wants its free machines used for the project they run from. A test lab in this repository should fit, but GitHub could see it differently.</li></ul></div></div></section>
@@ -66,6 +67,7 @@ fetch('six.json').then(r=>r.json()).then(d=>{six=d;const all=six.flatMap(p=>SYS.
  const names=[...new Set(bad.map(x=>x[0].name))];
  $('title').textContent=!bad.length?'All your plugins work so far':names.length==1?names[0]+' breaks on '+bad.map(x=>x[2]).join(' and ')+(done.length<all.length?'; the rest work so far':'; the other five work'):names.length+' of your six plugins break somewhere';
  $('lead').textContent=done.length+' of '+all.length+' results are in. Choose any result to see what ran and the exact error.';
+ const D=six.filter(p=>p.defects.length);$('defs').hidden=!D.length;$('deflist').replaceChildren(...D.map(p=>{const e=E('div','row'),u=E('ul');u.style.cssText='margin:0;padding-left:20px';u.append(...p.defects.map(t=>E('li','',t)));e.append(E('b','',p.name),u);return e}));
  const first=bad[0]||done[0];if(first){pick=first[0].name+first[1];detail(first[0],first[1])}board()}).catch(()=>{$('lead').textContent='The results did not load. Reload the page to try again.'});
 const TOTAL=2588;let rows=[];const K=[['read','Nothing found by reading','var(--linux)'],['suspect','Faults found by reading','var(--mac)'],['gone',"Can't be fetched",'var(--red)'],['unknown','Not checked','var(--soft)']];
 function show(){const q=$('q').value.trim().toLowerCase(),f=$('f').value,m=rows.filter(r=>(!f||r.s==f)&&(!q||r.n.toLowerCase().includes(q)));

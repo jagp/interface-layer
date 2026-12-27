@@ -1,51 +1,38 @@
 {
- "batch": "six-5",
+ "batch": "six-6",
  "systems": [
   "windows-latest",
   "macos-latest"
  ],
- "own_tests": true,
+ "own_tests": false,
  "machines": [
   [
    {
-    "name": "knowledge-hub",
-    "description": "One set of skills for any knowledge hub (a frozen raw/ layer plus a Claude-maintained wiki/ or pages/ layer): setup, filing, weaving, querying, tending, scheduled sync, backfill, contact logs and recording transcripts. Each hub keeps its own paths and rules in .claude/knowledge-hub.md.",
-    "version": "0.1.1",
+    "name": "cc-gitflow-regulator",
+    "description": "Gitflow for Claude Code: worktree branches named feature/* and forked from develop, plus /start- and /finish- commands for features, releases and hotfixes (version suggestion, changelog, merge by PR or push, tag, GitHub Release).",
+    "version": "1.3.0",
     "source": {
      "source": "url",
-     "url": "https://github.com/jagp/knowledge-hub.git",
-     "ref": "v0.1.1",
-     "sha": "04f3c8d9a1f70150af44a557cb33c61721e5c4c4"
+     "url": "https://github.com/jagp/cc-gitflow-regulator.git",
+     "ref": "v1.3.0",
+     "sha": "9b40e65410702eabada8eb68bae9d928a6f4d32e"
     },
-    "homepage": "https://github.com/jagp/knowledge-hub"
+    "homepage": "https://github.com/jagp/cc-gitflow-regulator"
    }
   ],
   [
    {
-    "name": "omnilog",
-    "description": "Append-only action log for Claude Code: hooks write one ASCII line to .claude/.omnilog/.omnilog.md per tool call, per response (with real token cost), and per subagent finish.",
+    "name": "claude-tui-dashboard",
+    "description": "Two-line Claude Code statusline: medal model glyphs, effort dial, rate-limit windows, exact token count, and clickable emoji links, with a Windows claudectl:// protocol so links open Explorer even from VS Code terminal.",
     "version": "1.1.0",
     "source": {
-     "source": "url",
-     "url": "https://github.com/jagp/omnilog.git",
+     "source": "git-subdir",
+     "url": "https://github.com/jagp/claude-tui-dashboard.git",
+     "path": "plugins/claude-tui-dashboard",
      "ref": "v1.1.0",
-     "sha": "9a1e718c589ef9ebce8a5ccf1cc04b3e9e2067bb"
+     "sha": "57091186eeb3a4f7fb5d0029d3dddf414f77d511"
     },
-    "homepage": "https://github.com/jagp/omnilog"
-   }
-  ],
-  [
-   {
-    "name": "truename",
-    "description": "Finds the right name for an artificial entity (company, repo, plugin, variable, skill trigger) by deliberately indirect, multi-lens generation, then scores and availability-checks the finalists.",
-    "version": "0.0.2",
-    "source": {
-     "source": "url",
-     "url": "https://github.com/jagp/truename.git",
-     "ref": "v0.0.2",
-     "sha": "39145284026e52508226a5e9f4c57f9637f4b7a6"
-    },
-    "homepage": "https://github.com/jagp/truename"
+    "homepage": "https://github.com/jagp/claude-tui-dashboard"
    }
   ]
  ]

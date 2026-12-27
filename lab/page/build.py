@@ -60,17 +60,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", nargs="*", default=[])
     parser.add_argument("--survey")
+    parser.add_argument("--defects", help="JSON: plugin -> list of defects reproduced by hand or by the checking agents")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     out = Path(args.out)
     ours = [p["name"] for p in json.loads((LAB.parent / ".claude-plugin" / "marketplace.json").read_text("utf-8"))["plugins"]]
+    defects = json.loads(Path(args.defects).read_text("utf-8")) if args.defects else {}
     results = {}
     for folder in args.runs:
         for path in sorted(Path(folder).glob("*.json")):
             for record in json.loads(path.read_text("utf-8"))["records"]:
                 if "lab_error" not in record:
                     results.setdefault(record["plugin"], {})[record["os"]] = cell(record)
-    (out / "six.json").write_text(json.dumps([{"name": n, "results": results.get(n, {})} for n in ours], indent=0), encoding="utf-8")
+    (out / "six.json").write_text(json.dumps([{"name": n, "results": results.get(n, {}), "defects": defects.get(n, [])} for n in ours], indent=0), encoding="utf-8")
     rows = [survey_row(json.loads(p.read_text("utf-8"))) for p in sorted(Path(args.survey, "res").glob("*.json"))] if args.survey else []
     rows.sort(key=lambda r: r["n"].lower())
     (out / "plugins.json").write_text("[\n" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n]", encoding="utf-8")
