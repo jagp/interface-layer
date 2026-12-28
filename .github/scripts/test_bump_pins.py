@@ -13,14 +13,17 @@ class OpenPr(unittest.TestCase):
         calls = []
         def fake_run(*args, **kwargs):
             calls.append(args)
-            return "0" if args[:3] == ("gh", "pr", "list") else ""
+            return {"list": "[]", "create": "https://x/pull/7", "--porcelain": " M README.md", "HEAD": "c" * 40}.get(args[2], "")
         with mock.patch.object(catalog, "run", fake_run), mock.patch.object(bump_pins, "apply_bump"):
             bump_pins.open_pr(BUMP, merge=merge)
         return calls
 
     def test_merge_merges_the_pr_with_a_merge_commit(self):
         calls = self.run_open_pr(merge=True)
-        self.assertIn(("gh", "pr", "merge", "feature/bump-omnilog-1.2.0", "--merge", "--delete-branch"), calls)
+        self.assertIn(("gh", "pr", "merge", "https://x/pull/7", "--merge", "--delete-branch", "--match-head-commit", "c" * 40), calls)
+
+    def test_nothing_is_ever_forced(self):
+        self.assertFalse([call for call in self.run_open_pr(merge=True) if any("force" in part for part in call)])
 
     def test_without_merge_the_pr_is_left_open(self):
         calls = self.run_open_pr(merge=False)

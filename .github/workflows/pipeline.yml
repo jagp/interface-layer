@@ -2,13 +2,19 @@
 #   1. pipeline.py   - in each listed plugin repo: merge release/hotfix -> main
 #                      and back-merge PRs once their checks pass, then finish
 #                      any landed release (tag, merge back, publish) with the
-#                      gitflow plugin's own scripts. Needs the PIPELINE_TOKEN
-#                      secret (see README); skipped without it.
+#                      gitflow plugin's own scripts. Waits for checks that are
+#                      still running. Needs the PIPELINE_TOKEN secret (see
+#                      README); skipped without it.
 #   2. bump_pins.py  - move each pin to its plugin's newest verified release,
 #                      merging the bump PR straight away.
+#   3. alerts.py     - open an issue for a release that needs a human, and
+#                      close it once the release goes through.
 # Step 1 runs first, so a release finished in this run is pinned in this run.
+# Started by /finish-release when it opens a release PR (README, "Setup"). The
+# schedule is the fallback: GitHub runs it a few times a day, not every 15
+# minutes, and only from the default branch (main).
 # Needs repo setting: Actions > General > "Allow GitHub Actions to create and
-# approve pull requests". The schedule only runs from the default branch (main).
+# approve pull requests".
 name: pipeline
 
 on:
@@ -28,14 +34,21 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write     # alerts.py
+  actions: write    # start the next run when one plugin was still waiting
 
 concurrency:
-  group: pipeline
+  # A dry run has its own group: GitHub keeps one waiting run per group, and a
+  # dry run must not push a real one out.
+  group: pipeline${{ inputs.dry_run && '-dry-run' || '' }}
   cancel-in-progress: false
 
 jobs:
   pipeline:
     runs-on: ubuntu-latest
+    timeout-minutes: 75   # pipeline.py stops waiting after 45
+    env:
+      STUCK_FILE: ${{ github.workspace }}/../stuck.jsonl
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,7 +73,9 @@ jobs:
           repository: jagp/cc-gitflow-regulator
           ref: ${{ steps.gitflow.outputs.sha }}
           path: gitflow
+          persist-credentials: false
       - name: Move plugin releases along
+        id: move
         env:
           GH_TOKEN: ${{ secrets.PIPELINE_TOKEN }}
           PLUGIN: ${{ inputs.plugin }}
@@ -73,3 +88,15 @@ jobs:
           PLUGIN: ${{ inputs.plugin }}
           MODE: ${{ inputs.dry_run && '--dry-run' || '--open-prs --merge' }}
         run: python3 .github/scripts/bump_pins.py --plugin "$PLUGIN" $MODE
+      - name: Start another run for the plugins still waiting
+        if: always() && steps.move.outputs.again == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pipeline.yml --ref "$GITHUB_REF_NAME"
+      # Last, so that it also hears about a step above that failed.
+      - name: Open or close issues for stuck releases
+        if: always() && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+        run: python3 .github/scripts/alerts.py

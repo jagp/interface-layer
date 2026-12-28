@@ -5,10 +5,64 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  # The real gh against the real GitHub, reading only: the tests below use a
+  # stand-in. This token can write nothing, here or in the plugin repos.
+  rehearse:
+    if: "!startsWith(github.head_ref || github.ref_name, 'feature/bump-')"   # the pipeline's own catalog PRs
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
     steps:
       - uses: actions/checkout@v4
-      - name: Unit tests
-        run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+      - uses: actions/checkout@v4
+        with:
+          repository: jagp/cc-gitflow-regulator
+          path: gitflow
+          persist-credentials: false
+      - name: What would the pipeline do now?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/pipeline.py --dry-run --gitflow-dir "$PWD/gitflow"
+          python3 .github/scripts/bump_pins.py --dry-run
+
+  # The slow files each get a runner of their own; "replay" is every past release
+  # again, and how long each takes.
+  test:
+    if: "!startsWith(github.head_ref || github.ref_name, 'feature/bump-')"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [replay, test_releases, test_release_corners, test_release_failures, test_release_live, the rest]
+    steps:
+      - uses: actions/checkout@v4
+      # The release tests run the real gitflow scripts, at the version the
+      # pipeline itself would use: the one this catalog pins.
+      - name: Read the pinned gitflow plugin
+        id: gitflow
+        run: |
+          sha="$(jq -r '.plugins[] | select(.name == "cc-gitflow-regulator") | .source.sha' .claude-plugin/marketplace.json)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: jagp/cc-gitflow-regulator
+          ref: ${{ steps.gitflow.outputs.sha }}
+          path: gitflow
+      - name: Tests
+        env:
+          GITFLOW_DIR: ${{ github.workspace }}/gitflow
+          PART: ${{ matrix.part }}
+        run: |
+          cd .github/scripts
+          case "$PART" in
+            replay) python3 testing/replay.py --timed --gitflow-dir "$GITFLOW_DIR" ;;
+            "the rest") python3 -m unittest -v $(ls test_*.py | grep -v '^test_release' | sed 's/\.py$//') ;;
+            *) python3 -m unittest -v "$PART" ;;
+          esac

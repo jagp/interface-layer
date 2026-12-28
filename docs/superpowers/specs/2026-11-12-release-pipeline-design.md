@@ -1,6 +1,9 @@
 # Release pipeline for InterfaceLayer plugins
 
-Status: design, 2026-11-12.
+Status: design, 2026-11-12. Changed 2026-12-26 (the README describes today's
+behaviour): a run is started by `/finish-release` and waits for the checks, because
+GitHub runs the schedule only a few times a day; plugins in a subfolder are covered;
+a stuck release opens an issue here; the tag goes on the release PR's own merge commit.
 
 ## Intent
 
