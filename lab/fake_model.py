@@ -31,6 +31,7 @@ class Script:
     def __init__(self, steps, subagent_steps=()):
         self.steps, self.subagent_steps = list(steps), list(subagent_steps)
         self.requests, self.lock = [], threading.Lock()
+        self.before_first = None            # called once, before the first scripted answer
 
     def answer(self, body):
         """Return ('text', str) or ('tool', name, input) for one request."""
@@ -41,6 +42,9 @@ class Script:
         is_subagent = SUBAGENT_MARK in opening and not is_main
         with self.lock:
             self.requests.append({"tools": tools, "subagent": is_subagent, "messages": len(messages)})
+        if is_main and self.before_first:
+            ready, self.before_first = self.before_first, None
+            ready()
         if not tools:                       # titles, summaries, compaction
             return ("text", "<summary>Lab session.</summary>")
         steps = [s for s in (self.steps if is_main else self.subagent_steps if is_subagent else []) if s[0] in tools]

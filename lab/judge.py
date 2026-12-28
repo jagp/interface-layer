@@ -76,11 +76,11 @@ def judge_servers(session):
         short = server["name"].split(":", 2)[-1]
         text = "\n".join(logs.get(short, []))
         program = missing_program(text)
-        if server.get("status") == "connected":
+        if server.get("status") == "connected" or server.get("status") == "pending" and "Successfully connected" in text:
             ok.append(short)
         elif server.get("status") in ("needs-auth", "disabled") or (ACCOUNT.search(text) and not program):
             untested.append({"where": f"tool server {short}", "why": "needs an account or key"})
-        elif server.get("status") == "pending":
+        elif server.get("status") == "pending" and "Connection failed" not in text:
             untested.append({"where": f"tool server {short}", "why": "still starting when the session ended"})
         elif re.search(r"HTTP transport|https?://", text) and re.search(r"ENOTFOUND|ECONNREFUSED|\b(404|410|5\d\d)\b|timed? ?out", text, re.I):
             failures.append(failure("remote_server_down", f"tool server {short}", text))

@@ -182,6 +182,19 @@ def read_debug(path):
     return hooks, servers, load_errors
 
 
+def wait_for_servers(log, longest=60):
+    """Hold the conversation until every tool server has either connected or failed. Many fetch
+    themselves on first use (npx, uvx), and a person would not type faster than that."""
+    until = time.time() + longest
+    while time.time() < until:
+        text = log.read_text("utf-8", "replace") if log.exists() else ""
+        begun = set(re.findall(r'MCP server "(plugin:[^"]+)": Starting connection', text))
+        ended = set(re.findall(r'MCP server "(plugin:[^"]+)":? (?:Successfully connected|Connection failed|HTTP Connection failed)', text))
+        if begun <= ended:
+            return
+        time.sleep(0.5)
+
+
 def session(prompt, work, env, logs, name, timeout, more=()):
     log = logs / f"{name}.log"
     done = run(["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--include-hook-events",
@@ -332,6 +345,7 @@ def run_one(spec, home, timeout=180):
         for command in (["init", "-q", "-b", "main"], ["config", "user.email", "lab@example.invalid"], ["config", "user.name", "Lab"],
                         ["commit", "-q", "--allow-empty", "-m", "start"]):
             run(["git", *command], work, env, 30)
+        script.before_first = lambda: wait_for_servers(logs / "main.log")
         main = session(fake_model.MAIN_MARK + " run the script", work, env, logs, "main", timeout)
         main["steps_done"] = sum(1 for r in script.requests if not r["subagent"])
         record["sessions"].append(main)

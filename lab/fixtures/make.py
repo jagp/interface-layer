@@ -24,6 +24,8 @@ PLUGINS = {
     "good-command": ({"commands/hi.md": "---\ndescription: hi\n---\nNow: !`git --version`\n"}, {}),
     "good-server": ({"server.js": "process.stdin.on('data',()=>{})", ".mcp.json": {"mcpServers": {"s": {"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/s.js"]}}},
                      "s.js": "require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);if(m.id===undefined)return;const r={initialize:{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'x',version:'1'}},'tools/list':{tools:[{name:'t',description:'d',inputSchema:{type:'object'}}]}}[m.method]||{};console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:r}))});\n"}, {}),
+    "good-slow-server": ({".mcp.json": {"mcpServers": {"s": {"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/s.js"]}}},
+                          "s.js": "setTimeout(()=>require('readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);if(m.id===undefined)return;const r={initialize:{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'x',version:'1'}},'tools/list':{tools:[]}}[m.method]||{};console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:r}))}),9000);\n"}, {}),
     "good-refuses": ({"hooks/hooks.json": hook("PreToolUse", NODE, "Bash"), "h.js": "console.error('No git commit here');process.exit(2);\n"}, {}),
     "bad-exit": ({"hooks/hooks.json": hook("PostToolUse", NODE, "Edit"), "h.js": "console.error('boom');process.exit(1);\n"}, dict.fromkeys(ALL, {"hook_failed"})),
     "bad-end": ({"hooks/hooks.json": hook("SessionEnd", NODE), "h.js": "console.error('boom');process.exit(4);\n"}, dict.fromkeys(ALL, {"hook_failed"})),

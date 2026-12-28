@@ -1,8 +1,7 @@
 {
- "batch": "sample50-a",
+ "batch": "sample50-b",
  "systems": [
   "ubuntu-latest",
-  "macos-latest",
   "windows-latest"
  ],
  "timeout": 120,
