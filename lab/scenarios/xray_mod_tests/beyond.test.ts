@@ -229,6 +229,43 @@ test('a press left from one tab does nothing on the other', async () => {
   expect((await lab.$.state.get({ key: 'expanded' })).value['turn/t1']).toBe(true)
 })
 
+// A redraw reads the pane's state before it draws. The rows on screen meanwhile are
+// the last draw's, and a click on one must still do what the row says.
+for (const view of ['window', 'turns']) {
+  test(`a click on the ${view} tab during a redraw still lands`, async () => {
+    const lab = handMade()
+    await lab.openFile()
+    await lab.find('turn.start')(lab.$, { turnId: 't1', text: 'go' }, async () => undefined)
+    const at = view === 'window' ? { block: 'lines/table/0', press: 'memory' } : { block: 'lines/0', press: 'turn/t1' }
+    await lab.$.state.set({ key: 'tab' }, view)
+    await lab.draw()
+    const { get } = lab.$.state
+    const isOpen = async () => (await get({ key: 'expanded' })).value?.[at.press] === true
+    // Hold the redraw at each of its reads in turn, and click there.
+    const reads: string[] = []
+    lab.$.state.get = async (ref: Any) => (reads.push(ref.key), get(ref))
+    await lab.draw()
+    for (let stop = 0; stop < reads.length; stop += 1) {
+      let seen = 0
+      let resume = () => {}
+      const held = new Promise<void>(done => { resume = done })
+      lab.$.state.get = async (ref: Any) => { if (seen++ === stop) await held; return get(ref) }
+      const drawing = lab.draw()
+      await settle(50)
+      // Once the new rows are being listed (an open item's own reads), the old ones are gone by design.
+      const isListing = reads.slice(0, stop + 1).filter(key => key === 'viewports').length > 0
+      lab.$.state.get = get
+      const before = await isOpen()
+      await lab.post(at.block, { type: 'press', press: at.press })
+      if (!isListing) expect([reads[stop], await isOpen()]).toEqual([reads[stop], !before])
+      resume()
+      await drawing
+      if ((await isOpen()) !== before) await lab.post(at.block, { type: 'press', press: at.press })
+      await lab.draw()
+    }
+  })
+}
+
 test('a scroll is answered with the next slice at once', async () => {
   const lab = handMade()
   await lab.openFile()

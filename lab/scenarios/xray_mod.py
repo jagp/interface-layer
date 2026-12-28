@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TESTS = Path(__file__).with_name("xray_mod_tests")
-GROUPS = [["window", "table", "history"], ["items", "content", "accounting", "claudectl"], ["turns", "ledger", "layout"], ["shifts", "popout", "beyond"]]
+GROUPS = [["window", "table", "history", "wiring"], ["items", "content", "accounting", "claudectl"], ["turns", "ledger", "layout"], ["shifts", "popout", "beyond"]]
 RESULT = re.compile(r"^\((pass|fail)\) (.*?)(?: \[[\d.]+ms\])?$")
 runs = {}                                    # one test run per installed plugin, shared by the checks
 
@@ -199,6 +199,7 @@ CHECKS = [
     kit_check("layout", "Documents wrap, cut, scroll, pan and reveal without losing text"),
     kit_check("content", "An opened row shows its runs, calls, agents or texts in the stated order"),
     kit_check("history", "Past windows are stored small and stepped through"),
+    kit_check("wiring", "Labels, caps, cuts and notes reach the screen and the commands, on every surface"),
     kit_check("window", "The Window tab draws, opens, resizes, pans and scrubs on every surface"),
     kit_check("items", "Memory files, skills, tools, servers, agents and conversation rows open and stay current"),
     kit_check("turns", "The Turns and Messages tabs show the right rows and follow the conversation"),
