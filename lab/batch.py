@@ -11,7 +11,6 @@ import base64
 import gzip
 import hashlib
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,9 +43,13 @@ def patched(spec, folder):
                     ["-C", str(checkout), "-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"],
                     ["-C", str(checkout), "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str((HERE / "patches" / spec["_patch"]).resolve())]):
         subprocess.run(["git", *command], check=True, capture_output=True)
-    root = folder / "root"
-    shutil.copytree(checkout / source.get("path", "."), root / spec["name"], ignore=shutil.ignore_patterns(".git"))
-    return {"name": spec["name"], "description": spec.get("description", ""), "source": "./" + spec["name"], "_root": str(root), "_patch": spec["_patch"]}, checkout
+    # Commit it and install from that repository: Claude Code treats a git source differently from a
+    # folder (it installs packages named in a lock file only for the former).
+    for command in (["add", "-A"], ["-c", "user.name=lab", "-c", "user.email=lab@example.invalid", "commit", "-q", "-m", "patched"]):
+        subprocess.run(["git", "-C", str(checkout), *command], check=True, capture_output=True)
+    sha = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    place = {k: v for k, v in source.items() if k in ("source", "path")}
+    return {**spec, "source": {**place, "url": checkout.resolve().as_uri(), "sha": sha}}, checkout
 
 
 def lab_works(folder):
