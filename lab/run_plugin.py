@@ -172,7 +172,7 @@ def read_debug(path):
             hooks.append({"event": done[2], "matcher": done[3] or "", "command": done[4][:400], "exit": int(done[5]),
                           "ms": int(done[6]) if done[6] else None})
         server = MCP_LINE.search(line)
-        if server and re.search(r"stderr|failed|error|connected|auth", server[2], re.I):
+        if server and re.search(r"stderr|failed|error|connected|auth|missing|invalid|not set|skipp", server[2], re.I):
             servers.setdefault(server[1], []).append(server[2][:600])
         load = None if "MCP server" in line or "] Hook " in line else LOAD_ERROR.search(line)
         if load:
@@ -220,6 +220,14 @@ def install(spec, home, env):
         done = run(["claude", "plugin", "install", f"{spec['name']}@lab", "--json"], home, env, 300)
     report = next(json_lines(done["out"]), {})
     ok = done["exit"] == 0 and report.get("outcome", "ok") == "ok"
+    short = isinstance(source, dict) and re.fullmatch(r"[\w.-]+/[\w.-]+", source.get("url", ""))
+    if not ok and short and re.search(r"git@github\.com|publickey|ssh", done["out"] + done["err"]):
+        # Claude Code fetches "owner/name" over SSH, which fails without a GitHub SSH key. That is the
+        # catalog entry's fault; note it, and test the same commit of the plugin by its full address.
+        shutil.rmtree(catalog)
+        run(["claude", "plugin", "marketplace", "remove", "lab"], home, env, 60)
+        full = install({**spec, "source": {**source, "url": f"https://github.com/{source['url']}.git"}}, home, env)
+        return {**full, "needs_ssh": True, "ssh_message": tail(report.get("message") or done["out"] + done["err"])}
     listed = run(["claude", "plugin", "list", "--json"], home, env, 60)
     path = None
     try:

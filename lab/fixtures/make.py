@@ -37,6 +37,8 @@ PLUGINS = {
     "bad-command": ({"commands/hi.md": "---\ndescription: hi\n---\nNow: !`no-such-program-lab`\n"}, dict.fromkeys(ALL, {"command_failed"})),
     "bad-off-windows": ({"hooks/hooks.json": hook("SessionStart", "powershell -NoProfile -Command exit 0")}, {"linux": {"hook_failed"}, "mac": {"hook_failed"}}),
     "bad-off-mac": ({"hooks/hooks.json": hook("Stop", "osascript -e 'return 1'")}, {"linux": {"hook_failed"}, "windows": {"hook_failed"}}),
+    "account-address": ({".mcp.json": {"mcpServers": {"s": {"type": "http", "url": "${ACME_URL}/mcp", "headers": {"Authorization": "Bearer ${ACME_TOKEN}"}}}}}, {}, "untested"),
+    "input-command": ({"commands/hi.md": "---\ndescription: hi\n---\nNow: !`node ${CLAUDE_PLUGIN_ROOT}/c.js`\n", "c.js": "console.error('error: missing required argument \\'url\\'');process.exit(1);\n"}, {}),
     "account-server": ({".mcp.json": {"mcpServers": {"s": {"command": "node", "args": ["-e", "console.error('Error: ACME_API_KEY environment variable is required');process.exit(1)"]}}}}, {}, "untested"),
 }
 

@@ -17,6 +17,8 @@ NOT_FOUND = [re.compile(p) for p in (
     r"/bin/sh: \d+: (\S+): not found", r"sh: (?:line \d+: )?(\S+): command not found", r"line \d+: (\S+): command not found",
     r"env: (?:.)?([\w.-]+)(?:.)?: No such file or directory", r"'([^']+)' is not recognized", r"The term '([^']+)' is not recognized",
     r"Executable not found in \$PATH: \"([^\"]+)\"", r"spawn (\S+) ENOENT", r"command not found: (\S+)")]
+# The lab runs each command bare. A command that says what it wants first is not broken.
+NEEDS_INPUT = re.compile(r"missing (required )?argument|^\s*usage:|\busage: |(run|use) [`/\w:.-]+ first|not (yet )?(initiali[sz]ed|configured|set ?up)|not a git repository|no .{0,40}(specified|provided|given)|is required|please (provide|specify)", re.I | re.M)
 WINDOWS_ONLY = {"powershell", "powershell.exe", "cmd", "cmd.exe", "wscript", "cscript"}
 UNIX_ONLY = {"osascript", "afplay", "say", "terminal-notifier", "notify-send", "pbcopy", "open", "xdg-open", "stat", "sw_vers", "aplay", "paplay"}
 BUILT_IN_ENV = {"CLAUDE_PLUGIN_ROOT"}
@@ -49,11 +51,9 @@ def judge_hooks(session):
         text = f"{err}\n{out}"
         program = missing_program(text)
         if outcome == "cancelled":
-            # Background hooks are cut off when a scripted session ends. That is the lab's doing.
-            if event in ("Stop", "SessionEnd", "SubagentStop"):
-                notes.append(f"{name} hook was still running when the session ended")
-            else:
-                failures.setdefault((event, "timeout"), failure("hook_timeout", name, text))
+            # Background (async) hooks are cut off when the scripted session moves on or ends. That
+            # is the lab's doing; a hook that really hangs shows as a session that did not finish.
+            notes.append(f"{name} hook was still running when the session moved on")
         elif code == 2 and not program and not any(p.search(text) for p in HIDDEN):
             notes.append(f"{name} hook refused an ordinary step")
         elif code not in (0, None):
@@ -102,9 +102,13 @@ def judge(record):
         out["failures"].append(failure("install_failed", "install", installed.get("message"), source_gone=bool(gone)))
         out["verdict"] = "breaks"
         return out
+    if installed.get("needs_ssh"):
+        out["failures"].append(failure("install_needs_ssh", "catalog entry", installed.get("ssh_message")))
     for item in record.get("checks") or []:
         if item["kind"] == "missing_file_in_text":
             out["notes"].append(f"{item['file']} mentions {item['detail']}, which is not in the plugin")
+        elif item["kind"] == "does_not_parse" and item["file"].startswith("workflows/"):
+            continue                                          # records made before checks.py skipped these
         elif item["kind"] == "windows_line_endings":           # harmful only where the script is really started, and then its hook fails
             out["notes"].append(f"{item['detail']} has Windows line endings")
         elif item["kind"] == "does_not_parse_here":
@@ -144,6 +148,8 @@ def judge(record):
         elif re.search(r"Shell command failed|Shell command permission check failed", text):
             if ACCOUNT.search(text) and not missing_program(text):
                 out["untested"].append({"where": one["prompt"], "why": "needs an account or key"})
+            elif NEEDS_INPUT.search(text) and not missing_program(text):
+                out["untested"].append({"where": one["prompt"], "why": "needs an argument or an earlier set-up step"})
             else:
                 out["failures"].append(failure("command_failed", one["prompt"], text, program=missing_program(text)))
     for item in record.get("behaviour") or []:

@@ -11,7 +11,8 @@ from pathlib import Path
 
 ROOT_REF = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?[\"']?((?:[/\\][\w.@+-]+)+)")
 DATA_FILE = re.compile(r"(^|/)node_modules(/|$)|(^|/)\.[^/]*$|\.(json|jsonl|db|sqlite3?|log|txt|ya?ml|toml|pid|lock)$", re.I)
-SKIP = {"node_modules", ".git", "dist", "build", "vendor", ".venv", "tests", "test"}
+SKIP = {"workflows",            # Claude Code runs these as function bodies: a bare "return" is right there
+        "node_modules", ".git", "dist", "build", "vendor", ".venv", "tests", "test"}
 MAX_FILES = 400
 
 
