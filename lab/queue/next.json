@@ -1,37 +1,726 @@
 {
- "batch": "gitflow-mac-14",
+ "batch": "sample50-a",
  "systems": [
-  "macos-latest"
+  "ubuntu-latest",
+  "macos-latest",
+  "windows-latest"
  ],
- "own_tests": false,
+ "timeout": 120,
  "machines": [
   [
    {
-    "name": "cc-gitflow-regulator",
-    "description": "Gitflow for Claude Code: worktree branches named feature/* and forked from develop, plus /start- and /finish- commands for features, releases and hotfixes (version suggestion, changelog, merge by PR or push, tag, GitHub Release).",
-    "version": "1.3.0",
+    "name": "nonprofit-grant-writer-kit",
+    "description": "Generate foundation-ready grant documents for nonprofits. Five production-ready generators covering Grant Narrative, Logic Model, Program Budget Narrative, Letter of Inquiry, and Funder Alignment Assessment. Built around standard funder formats so nonprofits can apply to more grants in less time. Built for executive directors, development staff, and grant writers at small-to-mid nonprofits who need to scale their grant pipeline without scaling their team.",
     "source": {
-     "source": "url",
-     "url": "https://github.com/jagp/cc-gitflow-regulator.git",
-     "ref": "v1.3.0",
-     "sha": "9b40e65410702eabada8eb68bae9d928a6f4d32e"
+     "source": "git-subdir",
+     "url": "DonteWong/claude-plugins-official",
+     "path": "external_plugins/nonprofit-grant-writer-kit",
+     "ref": "main",
+     "sha": "53b36701a60faefda926478b6993a4fa755f55fc"
     },
-    "homepage": "https://github.com/jagp/cc-gitflow-regulator"
+    "homepage": "https://dontewong.gumroad.com/l/nonprofit-grant-writer-kit",
+    "_catalog": "claude-plugins-community"
    }
   ],
   [
    {
-    "name": "cc-gitflow-regulator",
-    "description": "Gitflow for Claude Code: worktree branches named feature/* and forked from develop, plus /start- and /finish- commands for features, releases and hotfixes (version suggestion, changelog, merge by PR or push, tag, GitHub Release).",
-    "version": "1.3.0",
+    "name": "cync",
+    "description": "Cync backs up and syncs your Claude Code settings to any Git repository. Push  your ~/.claude/ configuration from one machine and pull it on another \u2014 keeping CLAUDE.md, custom skills, commands, memory, and settings in sync across all your devices. Features module-based selective sync, sensitive data scanning, optional AES-256-GCM encryption, dry-run previews, and interactive conflict resolution.",
     "source": {
      "source": "url",
-     "url": "https://github.com/jagp/cc-gitflow-regulator.git",
-     "ref": "v1.3.0",
-     "sha": "9b40e65410702eabada8eb68bae9d928a6f4d32e"
+     "url": "https://github.com/dev-gyus/claude-code-sync.git",
+     "sha": "5c3deafc8817ceb18f55c9132618ff981b8eecd2"
     },
-    "homepage": "https://github.com/jagp/cc-gitflow-regulator",
-    "_patch": "cc-gitflow-regulator/release-branch-on-windows.patch"
+    "homepage": "https://github.com/dev-gyus/claude-code-sync",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "ronclad",
+    "description": "A disciplined, token-efficient agentic skills framework \u2014 20 skills enforcing structured workflows: brainstorm before you build, test before you ship, recover before you spiral. Built-in error recovery, context management, token budgeting, and adaptive review.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/tsilly07/ironclad-v3.git",
+     "sha": "092412006b63768eac4720d20fef65d698a7a8b4"
+    },
+    "homepage": "https://github.com/tsilly07/ironclad-v3",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "avicenna",
+    "description": "Code knowledge graph MCP extension \u2014 semantic code search, symbol lookup, and dependency analysis powered by tree-sitter and vector embeddings",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/smrf1093/Avicenna.git",
+     "sha": "77884f2b10776a03342ab6484ccc715d9db00594"
+    },
+    "homepage": "https://smrf1093.github.io/Avicenna/",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "cc-meme",
+    "description": "This is a task notification plugin that delivers notifications not through traditional text or sound, but via custom animations and images. It utilizes standard hooks to enable developers to seamlessly interact with claude code.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/wuyouMaster/cc-meme.git",
+     "sha": "f88b3af3999e0c696adf1c5f8931ffd2429a2dda"
+    },
+    "homepage": "https://github.com/wuyouMaster/cc-meme",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "shopify-ai-toolkit",
+    "description": "Shopify's AI Toolkit provides 18 development skills for building on the Shopify platform, covering documentation search, API schema access, GraphQL and Liquid code validation, Hydrogen storefronts, Polaris UI extensions, store management via CLI, and onboarding guidance for both developers and merchants.",
+    "author": {
+     "name": "Shopify"
+    },
+    "category": "development",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/Shopify/Shopify-AI-Toolkit.git",
+     "sha": "cc5af6505c27939222072449278f6356857cb064"
+    },
+    "homepage": "https://shopify.dev",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "claude-eta",
+    "description": "Task duration tracker and estimator for Claude Code. Silently times every task, classifies it, and builds a local velocity profile. After 10 tasks of the same type, injects calibrated ETAs at the start of Claude's responses using your real project data. Detects repair loops by fingerprinting error content (not just count) and intervenes before tokens are wasted. Includes a hallucinated-estimate detector that corrects Claude's time claims inline. 100% local, zero telemetry, opt-in community baselines via Supabase.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/mmmprod/claude-eta.git",
+     "sha": "5448ae40b91386d0c4506e8ddffb98f5b62c6501"
+    },
+    "homepage": "https://github.com/mmmprod/claude-eta",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "privacypilot",
+    "description": "Automatically generate Play Store-compliant privacy policies for Android apps. Scans your AndroidManifest.xml to detect every permission and your build.gradle to detect third-party SDKs (AdMob, Firebase, Crashlytics, etc.), then generates a complete HTML privacy policy covering GDPR, CCPA, COPPA, and Google Play Data Safety requirements. Deploys directly to GitHub Pages.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/SUDARSHANCHAUDHARI/PrivacyPilot.git",
+     "sha": "a393631b4c50396d46dd6ef8082c20d8da8b83a7"
+    },
+    "homepage": "https://github.com/SUDARSHANCHAUDHARI/privacypilot-claude-plugin-privacy-policy",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "gitlab",
+    "description": "GitLab DevOps platform integration. Manage repositories, merge requests, CI/CD pipelines, issues, and wikis. Full access to GitLab's comprehensive DevOps lifecycle tools.",
+    "category": "productivity",
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/anthropics/claude-plugins-official.git",
+     "path": "external_plugins/gitlab"
+    },
+    "homepage": "https://github.com/anthropics/claude-plugins-public/tree/main/external_plugins/gitlab",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "blue-collar-governance",
+    "description": "Deterministic AI governance runtime for Claude Code. 22 JavaScript engines compute governance decisions before the AI agent sees them \u2014 no LLM involvement in governance logic. 19 lifecycle event handlers covering prompt intake, tool execution, subagent verification, compaction integrity, config protection, and session teardown. Includes post-session verification (Foreman's Walk), append-only forensic evidence chain, three-tier autonomy control (FULL_AUTO / SUPERVISED / HARD_STOP), and operator-facing skills for governance visibility. 388 golden tests. Zero external dependencies. Fail-closed architecture: exit code 2 blocks, not prompts. Built for operators who need governance they can trust, not governance they have to hope Claude follows.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/TDE6541/blue-collar-governance-plugin.git",
+     "sha": "670ee33e6df11cfcd391989610e96d34cf752435"
+    },
+    "homepage": "https://github.com/TDE6541/blue-collar-governance-plugin",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "warmysender",
+    "description": "Cold email campaigns, email warmup, LinkedIn outreach, and 20M+ B2B lead database. Connect your WarmySender account to Claude via remote MCP server with OAuth 2.1. Manage campaigns, prospects, mailboxes, warmup settings, LinkedIn sequences, and suppression lists through natural language.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/fortuneflick/warmysender-plugin.git",
+     "sha": "27d3b1f8af6cc7783f48752eaada7735c44f56c1"
+    },
+    "homepage": "https://warmysender.com",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "github-cli-health-check",
+    "description": "Scheduled health check plugin for the GitHub CLI (gh). Verifies that gh is installed, authenticated, can list repositories, and has sufficient API rate limit remaining. Saves a structured pass/fail report to the workspace.",
+    "source": {
+     "source": "git-subdir",
+     "url": "MSApps-Mobile/claude-plugins",
+     "path": "plugins/github-cli-health-check",
+     "ref": "main",
+     "sha": "578bd7dc2a26cbb5e0852f0b386a455b16372c7b"
+    },
+    "homepage": "https://github.com/MSApps-Mobile/claude-plugins",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "aptos-agent-skills",
+    "description": "AI skills for building fullstack Aptos dApps \u2014 Move smart contracts, TypeScript SDK, wallet integration, security auditing, and gas optimization.",
+    "category": "development",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/aptos-labs/aptos-agent-skills.git",
+     "sha": "358a712b71d414566c32a89383f2d1a185522854"
+    },
+    "homepage": "https://github.com/aptos-labs/aptos-agent-skills",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "claude-code-el-sendgrid",
+    "description": "SendGrid inbound email event source for the el plugin. Receive and process incoming emails via SendGrid Inbound Parse webhook as background events in Claude Code. When an email arrives, it fires a task notification with sender, subject, and body \u2014 letting your agent react to emails without polling. Requires the el event listener plugin and a SendGrid account with Inbound Parse configured.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/mividtim/claude-code-el-sendgrid.git",
+     "sha": "c4b2a8c26640125704580db47146c9757609b2ae"
+    },
+    "homepage": "https://github.com/mividtim/claude-code-el-sendgrid",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "social-banner",
+    "description": "Generate professional banner and header images for social media profiles. Supports LinkedIn, X/Twitter, YouTube, and Facebook with a design-first workflow. Claude gathers your design direction, generates a draft using Pillow, iterates on feedback, then exports at the correct dimensions for each platform. Handles text banners (name + tagline), text-free artistic banners, and freeform design specs. Produces visually striking results that avoid generic AI aesthetics.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/jmfullerton96/social-banner-plugin.git",
+     "sha": "76e9e1f824888afcc7be783481bf6afb3556b5d3"
+    },
+    "homepage": "https://github.com/jmfullerton96/social-banner-plugin",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "sfagent-tools",
+    "description": "AI-powered testing for Salesforce Agentforce agents. Claude reads your agent's topics, actions, and configuration, then autonomously generates and runs test conversations \u2014 probing edge cases, validating guardrails, checking topic routing \u2014 and produces a scored report with recommendations. Zero setup: uses your existing Salesforce CLI authentication. Define business rules in sfagent-config.yaml and get rule-by-rule pass/fail results. Watch every conversation in real-time via a live transcript. Works with all agent types including Service Agents.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/lucianostraga/sfagent-tools.git",
+     "sha": "097f5f88f3d40436eb531ea607c3782308402356"
+    },
+    "homepage": "https://github.com/lucianostraga/sfagent-tools",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "cascade",
+    "description": "AI-native coordination for multi-service development. Orchestrates cross-cutting changes across microservices with dependency-aware propagation, automatic contract sync, and cross-service verification.",
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/alibrahim/cascade.git",
+     "path": "plugins/cascade",
+     "ref": "main",
+     "sha": "8aa72d37c035cd20027ab525059d36fe16e718b4"
+    },
+    "homepage": "https://github.com/alibrahim/cascade",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "hyday-channel",
+    "description": "Claude Code channel server for Hyday \u2014 bridges note and journal events to Claude Code sessions.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/mukiwu/hyday-channel.git",
+     "sha": "3dca3e2a125a1446474d308b932f6b950671ff26"
+    },
+    "homepage": "https://hyday.web.app",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "claude-context-monitor",
+    "description": "Prevent context window exhaustion. Real-time token tracking, semantic compact scoring, and carry-forward memory that fixes cumulative amnesia across `/compact` cycles.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/fomyio/claude-context-monitor.git",
+     "sha": "06867b88ecf736695a4dd867ff1c679d6f359a54"
+    },
+    "homepage": "https://github.com/fomyio/claude-context-monitor/blob/main/docs/HOMEPAGE.md",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "conjure",
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/john-farina/claude-plugins.git",
+     "path": "plugins/conjure",
+     "ref": "main",
+     "sha": "d97d75d6912d38bf56a32538775799d05f45fca5"
+    },
+    "description": "Build Claude Code skills, agents, hooks, and MCP servers from plain-language descriptions. Generate, validate, and ship plugins without writing boilerplate.",
+    "category": "development",
+    "homepage": "https://github.com/john-farina/claude-plugins",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "singularity-claude",
+    "description": "Self-evolving skill engine for Claude Code. Creates, scores, repairs, and hardens skills autonomously through recursive improvement cycles. Includes 7 skills (create, score, repair, crystallize, review, dashboard), 2 agents (skill-assessor, gap-detector), and utility scripts. Skills are scored after every execution \u2014 low scores trigger automatic repair, high scores lead to crystallization (locked, immutable versions). No external dependencies.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/Shmayro/singularity-claude.git",
+     "sha": "85a76b6a4fe934b5d3c273829c5fb1c4dfa2d0b3"
+    },
+    "homepage": "https://github.com/Shmayro/singularity-claude#readme",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "boss-ai-agent",
+    "description": "AI management middleware for Claude Code/Cowork. 14 mentor philosophies shape\nevery decision \u2014 check-ins, chase reminders, summaries, project patrol, 1:1\nprep, and emergency response. 9 culture packs adapt communication per\nemployee. Connects to Slack, Telegram, GitHub via MCP. Works fully offline.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/tonypk/boss-ai-agent-claude-plugin.git",
+     "sha": "d99126501f8dc231ebc9535e23184f9a82086ee0"
+    },
+    "homepage": "https://manageaibrain.com/#/landing",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "carta-cap-table",
+    "description": "Carta Cap Table plugin \u2014 skills and hooks for querying cap tables, grants, SAFEs, 409A valuations, waterfall scenarios, and more",
+    "author": {
+     "name": "Carta Engineering"
+    },
+    "category": "productivity",
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/carta/plugins.git",
+     "path": "plugins/carta-cap-table",
+     "ref": "main",
+     "sha": "ea7fe1d4db0f0f273799ec4b40070c3c6b00fdcc"
+    },
+    "homepage": "https://carta.com",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "code-parser",
+    "description": "Index Dart, Python, and TypeScript codebases with code-parser to slash LLM token consumption by 70\u201397%. Extracts classes, methods, and exact line ranges so Claude reads only the code that matters instead of entire files.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/M97Chahboun/code-parser-plugin.git",
+     "sha": "9acbc7830b08c40953bf0eac41a9acc2a3c38766"
+    },
+    "homepage": "https://github.com/M97Chahboun/code-parser-plugin",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "grounded-leader-plugin",
+    "description": "Uncover the patterns behind how you stay grounded \u2014 or don't \u2014 as a leader. A reflective coaching conversation that maps your strengths, blind spots, and hidden tendencies across 9 leadership dimensions.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/mathildespring/grounded-leader-plugin.git",
+     "sha": "45e12730f7ad0c7110aea504f2d6aa4b1c29693b"
+    },
+    "homepage": "https://github.com/mathildespring/grounded-leader-plugin",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "dynatrace",
+    "displayName": "Dynatrace",
+    "description": "Dynatrace observability skills: DQL query patterns, application and infrastructure monitoring, log analysis, problem investigation, and incident response workflows, with the Dynatrace MCP server for live platform access.",
+    "author": {
+     "name": "Dynatrace"
+    },
+    "category": "monitoring",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/Dynatrace/dynatrace-for-ai.git",
+     "sha": "4f9aa71f9802aa6db0a4069ae5619eb3392ff411"
+    },
+    "homepage": "https://www.dynatrace.com/hub/detail/claude-code-cli/",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "bright-data",
+    "description": "One MCP for the Web. Easily search, crawl, navigate, and extract websites without getting blocked. Ideal for discovering and retrieving structured insights from any public source - effortlessly and ethically. Covers 60+ tools across search engines, e-commerce, social media, business directories, finance, and more.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/brightdata/skills.git",
+     "sha": "e825f02fbcd7a89087fd1053a57ddcd45113370f"
+    },
+    "homepage": "https://docs.brightdata.com",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "deepeval",
+    "description": "Skills for adding DeepEval evaluations, tracing, datasets, Confident AI reports, and iterative improvement loops to AI applications.",
+    "author": {
+     "name": "Confident AI",
+     "email": "open-source@confident-ai.com"
+    },
+    "category": "development",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/confident-ai/deepeval.git",
+     "sha": "da9b2c969f8a15e8aa4ef67c372157ce060cd63e"
+    },
+    "homepage": "https://github.com/confident-ai/deepeval",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "hostinger",
+    "displayName": "Hostinger",
+    "description": "Deploy, manage and monitor your Hostinger services directly from Claude Code. The plugin connects Claude to Hostinger's remote MCP server, so you can ship sites and apps, manage domains and DNS, run WordPress and operate VPS servers without leaving your coding environment. There's nothing to install on your machine: no Node.js, no npm, no local server. Key features include one-prompt deployments for static sites, Node.js apps (built on Hostinger), full WordPress site imports, and WordPress plugins and themes, plus static and PHP sites on the Agency Plan. Beyond deployments, Claude can search and register domains, edit DNS records and snapshots, check build logs, and manage mailboxes, online stores, email marketing contacts, subscriptions and orders. It can also control VPS firewalls, snapshots and monitoring. Sign in through your browser (OAuth) on first use, or set a `HOSTINGER_API_TOKEN` from hPanel. How to use: there are no commands to memorize. Describe what you want and Claude picks the right tool or deployment skill. Try \"deploy my static site to Hostinger\", \"deploy this Next.js app to example.com\", \"create an A record pointing example.com to 1.2.3.4\", or \"show VPS metrics for the last 24 hours.\"",
+    "author": {
+     "name": "Hostinger"
+    },
+    "category": "deployment",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/hostinger/claude-plugin.git",
+     "sha": "569880c60681a7068b3ca8ca84e2fe7ab6cfa7ff"
+    },
+    "homepage": "https://www.hostinger.com",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "rtl-chat",
+    "description": "Ensures Claude's chat responses are properly formatted for Hebrew RTL (right-to-left) text, especially when mixing Hebrew and English. Handles bidirectional text formatting so responses look clean and readable instead of jumbled. Should be active on every response when the conversation includes Hebrew text.",
+    "source": {
+     "source": "git-subdir",
+     "url": "MSApps-Mobile/claude-plugins",
+     "path": "plugins/rtl-chat",
+     "ref": "main",
+     "sha": "578bd7dc2a26cbb5e0852f0b386a455b16372c7b"
+    },
+    "homepage": "https://github.com/MSApps-Mobile/claude-plugins",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "azure-cosmos-db-assistant",
+    "description": "An expert assistant for Azure Cosmos DB that provides guidance on data modeling, query optimization, performance tuning, and best practices.\n\nThe plugin works out of the box with no external configuration required. It includes a specialized agent and curated skills to help developers design, build, and troubleshoot Cosmos DB applications efficiently.\n\nOptional integration with the Azure Cosmos DB MCP Toolkit is available for advanced scenarios, but is not required for core functionality.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/AzureCosmosDB/cosmosdb-claude-code-plugin.git",
+     "sha": "f1e0498579a9251e5f3179b92d25d6ce3409bae5"
+    },
+    "homepage": "https://github.com/AzureCosmosDB/cosmosdb-claude-code-plugin",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "gr0m-mem",
+    "description": "Zero-install persistent memory brain for Claude Code that stops the model from re-asking and re-deriving across sessions. Four MCP tools (mem_wakeup, mem_record_decision, mem_recall_decisions, mem_remember) plus Stop and PreCompact hooks automatically preserve context. SQLite FTS5 default backend requires no extras \u2014 pip install gr0m-mem and it works. ChromaDB + Ollama semantic retrieval available on the semantic branch. Includes temporal knowledge graph with mandatory as_of filtering, per-corpus isolation, and a loop-prevention protocol benchmarked at 100% in CI.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/MichaelAdamGroberman/gr0m_mem.git",
+     "sha": "79323ad4fa724c33f2d24b4233354ab023b7674b"
+    },
+    "homepage": "https://github.com/MichaelAdamGroberman/gr0m_mem",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "author-automations-social",
+    "description": "Create and schedule social media posts, run AI campaigns, and manage your Author Automations Social account from Claude Code or Claude Cowork. Supports 13 platforms including Instagram, TikTok, Facebook, LinkedIn, and more.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/chellehoniker/claude-code-author-automations.git",
+     "sha": "8874421de61e12842cf785ad2bee2404643f8e61"
+    },
+    "homepage": "https://authorautomations.social",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "alloydb",
+    "description": "Create, connect, and interact with an AlloyDB for PostgreSQL database and data.",
+    "author": {
+     "name": "Google LLC"
+    },
+    "category": "database",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/gemini-cli-extensions/alloydb.git",
+     "sha": "f9b3280bdcfe8910451f00b2a40eb32685766cd1"
+    },
+    "homepage": "https://cloud.google.com/alloydb",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "compliance-checks",
+    "description": "EU regulatory compliance checks for businesses. Assess whether your organisation is affected by NIS-2, classify AI systems under the EU AI Act, check GDPR compliance before introducing new applications, review technical security measures (TOMs), and audit data processing agreements. Each check asks a few targeted questions and produces a structured report with a clear risk rating and actionable next steps.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/cyberagentic/compliance-checks.git",
+     "sha": "c5d5a7d8c6658f19249f980f56e8349dd03ae612"
+    },
+    "homepage": "https://github.com/cyberagentic/compliance-checks",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "mash-multi-agent-software-harness",
+    "description": "MASH (Multi-Agent Software Harness)  is a structured development framework for Claude Code that manages the full software lifecycle \u2014 from idea to tested, committed code. It orchestrates four specialized AI personas (Init, Plan, Dev, QA) that work in sequence with strict boundaries: planning personas interact with you to capture intent, while implementation personas run as isolated sub-agents that write code and tests autonomously.\n\nFeatures are tracked through a clear lifecycle (CREATED \u2192 DEV_READY \u2192 WIP \u2192 DONE), with automatic retry logic (up to 3 attempts) and failure analysis fed back into subsequent attempts. All specs live in .mash/plan/ as the single source of truth \u2014 immutable during development.\n\nKey features:\n- Interactive planning that asks clarifying questions before writing specs\n- Isolated dev and QA sub-agents with strict read/write boundaries\n- Git workflow options: per-feature worktrees or current branch\n- Auto-commit after QA pass, or manual git control\n- Feature retry with failure context propagation\n- Self-updating via /mash update",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/dmarchevsky/mash.git",
+     "sha": "897e83af65f39d0f00b46bed94403b85531d4ef7"
+    },
+    "homepage": "https://github.com/dmarchevsky/mash",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "shield",
+    "description": "Security orchestrator \u2014 autonomous pentests, SAST, secrets scanning, dependency audits, and outdated checks from your code editor CLI. Wraps Shannon pentester with Semgrep, gitleaks, and package audit tools into a unified security workflow with risk scoring and fix proposals.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/alissonlinneker/shield-claude-skill.git",
+     "sha": "8336d1ba6048ff3e72c8dcee7e496d0cee87eb4b"
+    },
+    "homepage": "https://github.com/alissonlinneker/shield-claude-skill",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "coworker",
+    "description": "Autonomous PM for Claude Code. Delegate coding tasks to your local Claude Code CLI, iterate with session resumption, keep a running project state without burning orchestrator context.",
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/ibrhmyi/coworker.git",
+     "path": "plugin",
+     "ref": "main",
+     "sha": "136108440539bcf4c1fe609d065635ed0d60533a"
+    },
+    "homepage": "https://github.com/ibrhmyi/coworker",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "descope-skills",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/descope/skills",
+     "sha": "7c67cef05e070dcd6c346ad5dadc3a6c9c6611e1"
+    },
+    "description": "Descope authentication skills: integration, Auth0/Okta/WorkOS/Stytch migration, Terraform, FGA authorization schemas, security review, and BYOS custom UI",
+    "category": "development",
+    "homepage": "https://github.com/descope/skills",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "clever-comebacks",
+    "description": "Paste a mean message, pick a tier (soft, medium, heavy, trainwreck), get one clever sentence back. The reply you would have thought of three hours later, now while it still matters. The skill enforces a single-sentence constraint, reframes instead of escalating, and ends on the strongest word. Hard limits at every tier including trainwreck: no slurs, no threats of physical or sexual violence, no targeting the speaker's family or kids, no doxxing.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/avectats7/clever-comebacks.git",
+     "sha": "31f5c62274bc9a1b9799406a5d17b61cc079f6dd"
+    },
+    "homepage": "https://github.com/avectats7/clever-comebacks",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "cloudinary",
+    "description": "Use Cloudinary directly in Claude. Manage assets, apply transformations, optimize media, and more through natural conversation.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/cloudinary-devs/cloudinary-plugin.git",
+     "sha": "86be53409e3fb1c465cd5ff4d1dc937a2860f45c"
+    },
+    "homepage": "https://cloudinary.com/documentation",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "mission",
+    "description": "Break large coding tasks into milestones with validation gates and file-based state that survives context resets.\n\nSix commands cover the full lifecycle: plan the work, execute milestone-by-milestone, resume with fresh context after /clear, check progress, adjust the plan mid-flight, and run acceptance criteria.\n\nBuilt on Boyd's OODA loop \u2014 every milestone is an observe-orient-decide-act cycle, so the agent stays grounded in reality instead of drifting.",
+    "source": {
+     "source": "git-subdir",
+     "url": "ohong/agent-skills",
+     "path": "mission",
+     "ref": "main",
+     "sha": "eecce4d1a459c47bb59a7bf30c2fa631fe5396dc"
+    },
+    "homepage": "https://github.com/ohong/agent-skills/tree/main/mission",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "auth0",
+    "description": "Enterprise-grade auth, easy to implement. Add login, SSO, MFA, and access control to any app with framework-aware guidance.",
+    "author": {
+     "name": "Auth0",
+     "url": "https://auth0.com"
+    },
+    "category": "security",
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/auth0/agent-skills.git",
+     "path": "plugins/auth0",
+     "ref": "main",
+     "sha": "7b3821d533430eef35fd7406a87b7b8d02302bdf"
+    },
+    "homepage": "https://auth0.com",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "dungeon-crawler-carl-achievement-skill",
+    "description": "Generates achievement notifications in the voice of the System AI from Matt Dinniman's Dungeon Crawler Carl series. Give it any real-world situation \u2014 a missed deadline, a meeting that could have been an email, a spectacular git commit \u2014 and it produces a full achievement notification with title, trigger line, sarcastic commentary, tier-appropriate loot box, and a thematically named reward. Uses the --loot flag to add RPG-style item reveals with descriptions that editorialize on your life choices. In\nproject-aware mode, it reads your actual task lists, git history, and project files to generate achievements based on real patterns it finds. The voice engine is built on detailed reference files covering the System AI's speech patterns, tone calibration rules, anti-patterns to avoid, and annotated examples from the books.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/jamiebono/dcc-achievement-skill.git",
+     "sha": "2fcc009acaaf1890fd6382c07157a3ad1a0cb145"
+    },
+    "homepage": "https://jamiebono.substack.com/p/build-something-stupid",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "claude-project-context-manager",
+    "description": "A skill and agent plugin that reads your project's architecture documentation \u2014 README.md, architecture.md, and related files \u2014 and enforces those documented conventions on every code change Claude makes. Includes a /project-context skill for on-demand rule extraction, an architecture-reviewer subagent that performs deep read-only compliance analysis with structured PASS/WARN/FAIL reports, and a SessionStart hook that automatically loads project context when Claude launches. Ensures file plac...",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/its-animay/claude-project-context-manager.git",
+     "sha": "91d68140ac97541ec3b270175999065787e9f524"
+    },
+    "homepage": "https://github.com/its-animay/claude-project-context-manager",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "frontend-design",
+    "description": "Create distinctive, production-grade frontend interfaces with high design quality. Generates creative, polished code that avoids generic AI aesthetics.",
+    "author": {
+     "name": "Anthropic",
+     "email": "support@anthropic.com"
+    },
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/anthropics/claude-plugins-official.git",
+     "path": "plugins/frontend-design"
+    },
+    "category": "development",
+    "homepage": "https://github.com/anthropics/claude-plugins-public/tree/main/plugins/frontend-design",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "code-modernization",
+    "description": "Guided modernization for any legacy codebase: start with /modernize, get an assessment, an interactive map, the business rules mined from the code, and a plan you approve, then an upgrade, a rewrite or a rebuild with independent proof that the new code behaves like the old. Includes security hardening, a one-page report, specialist agents, and an optional live progress pane (early access).",
+    "author": {
+     "name": "Anthropic",
+     "email": "support@anthropic.com"
+    },
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/anthropics/claude-plugins-official.git",
+     "path": "plugins/code-modernization"
+    },
+    "category": "development",
+    "homepage": "https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-modernization",
+    "_catalog": "claude-plugins-official"
+   }
+  ],
+  [
+   {
+    "name": "enhanced-statusline",
+    "description": "Enhanced status line for Claude Code with 10 themes, feature toggles, session metrics, git status, cache tracking, and cost monitoring",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/deepan-g2/claude-statusline-plugin.git",
+     "sha": "060162e2414d1b06458aaac27ca157b387cb2959"
+    },
+    "homepage": "https://github.com/deepan-g2/claude-statusline-plugin",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "promptfoo-evals",
+    "description": "Teaches AI coding agents to create and maintain promptfoo eval suites. Encodes best practices like deterministic assertions first, file-based test organization, correct  environment variable syntax, and proper hallucination/faithfulness checks. Includes a cheatsheet covering 30+ assertion types, provider patterns for OpenAI/Anthropic/Google/Bedrock/HTTP/Python/JS, and test patterns for JSON validation, dataset-driven scaling, and CI-friendly runs.",
+    "source": {
+     "source": "git-subdir",
+     "url": "https://github.com/promptfoo/promptfoo.git",
+     "path": "plugins/promptfoo-evals",
+     "ref": "main",
+     "sha": "253bd92a44f58b0db97a63caa2fb05953a9bfb0d"
+    },
+    "homepage": "https://www.promptfoo.dev/docs/integrations/agent-skill",
+    "_catalog": "claude-plugins-community"
+   }
+  ],
+  [
+   {
+    "name": "claude-lean",
+    "description": "Automatic token measurement, cost analysis, and CLAUDE.md optimization for Claude Code sessions. Uses tiktoken (cl100k_base) for accurate token counting, detects bloated config files on session start via hooks, and proactively optimizes to reduce costs. Includes before/after benchmarking with per-model cost comparison.",
+    "source": {
+     "source": "url",
+     "url": "https://github.com/taejunoh/claude-lean.git",
+     "sha": "d743ad39f39ddff92c8246202105589b9a0df5fd"
+    },
+    "homepage": "https://github.com/taejunoh/claude-lean",
+    "_catalog": "claude-plugins-community"
    }
   ]
  ]

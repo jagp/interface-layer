@@ -57,5 +57,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.358
+      # Many plugins start their servers with bunx or uvx; have both, as their authors ask.
+      - run: npm install -g --no-fund --no-audit bun
+      - run: pipx install uv
       - shell: bash
         run: $(command -v python3 || command -v python) lab/batch.py --queue lab/queue/next.json --index ${{ matrix.machine }} --out sealed

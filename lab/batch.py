@@ -3,12 +3,13 @@ given, and seal the results so that a public build log shows nothing about them.
 
     python lab/batch.py --queue lab/queue/x.json --index 3 --out sealed/
 
-Other people's plugins are refused until lab/APPROVED exists, which records the
-owner's yes. Plugins in this repository's own catalog need no such file.
+Other people's plugins are refused unless lab/APPROVED lists that exact entry; it
+records the owner's yes. Plugins in this repository's own catalog need no such file.
 """
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 import shutil
 import subprocess
@@ -27,8 +28,10 @@ CATALOG = HERE.parent / ".claude-plugin" / "marketplace.json"
 
 
 def allowed(spec):
-    """True for an entry of our own catalog, or for anything once the owner said yes."""
-    if (HERE / "APPROVED").exists():
+    """True for an entry of our own catalog, or for one that the owner approved by name and source."""
+    approved = HERE / "APPROVED"
+    key = hashlib.sha256(json.dumps([spec["name"], spec["source"]], sort_keys=True).encode()).hexdigest()
+    if approved.exists() and key in {line.split()[0] for line in approved.read_text("utf-8").splitlines() if line and line[0] != "#"}:
         return True
     ours = {p["name"]: p["source"] for p in json.loads(CATALOG.read_text("utf-8"))["plugins"]}
     return ours.get(spec["name"]) == spec["source"]
@@ -81,7 +84,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     refused = [s["name"] for s in specs if not allowed(s)]
     if refused:
-        print(f"refused: {len(refused)} plugin(s) are not ours and lab/APPROVED does not exist")
+        print(f"refused: {len(refused)} plugin(s) are not ours and not in lab/APPROVED")
         return 1
     with tempfile.TemporaryDirectory(prefix="lab-", ignore_cleanup_errors=True) as folder:
         folder = Path(folder)
