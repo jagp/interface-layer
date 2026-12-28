@@ -1,5 +1,5 @@
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 3bc58a7..85f54d8 100644
+index aaed418..fab7fee 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
 @@ -1,5 +1,12 @@
@@ -12,7 +12,7 @@ index 3bc58a7..85f54d8 100644
 +- On Windows, the branch is released at session end even when the desktop alert is slow.
 +  The alert ran first, and Claude Code stopped the hook before the branch was let go.
 +
- ## 1.3.0 — 2026-11-15
+ ## 1.4.0 — 2026-12-27
  
  ### Added
 diff --git a/scripts/cc-gitflow-regulator.sh b/scripts/cc-gitflow-regulator.sh

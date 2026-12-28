@@ -9,3 +9,5 @@ It happens on a busy machine, not every time.
 **Fix.** Let go of the branch first, then show the alert. A slow alert can now only cost the alert.
 
 **Tested.** Real Claude Code sessions on Windows, several at once: the released version left the branch held in 8 of 16, the fixed version in 0 of 16. One at a time, both passed 10 of 10. All 71 behaviour checks pass on Windows and Linux with the fix.
+
+**Version.** Written against 1.4.0, which has the same order as 1.3.0. The counts above are from 1.3.0.
