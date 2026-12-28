@@ -358,6 +358,9 @@ def run_one(spec, home, timeout=180):
     home, started = real_folder(home), time.time()
     work, logs = home / "project", home / "logs"
     work.mkdir(), logs.mkdir()
+    if spec.get("_instead_of"):
+        old, new = spec["_instead_of"]
+        (home / ".gitconfig").write_text(f'[url "{new}"]\n\tinsteadOf = {old}\n', encoding="utf-8")
     script = fake_model.Script(steps_for(work), [("Bash", {"command": "echo from-helper", "description": "Say hello"})])
     server, url = fake_model.serve(script)
     env = clean_env(home, url)

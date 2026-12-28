@@ -49,7 +49,9 @@ def patched(spec, folder):
         subprocess.run(["git", "-C", str(checkout), *command], check=True, capture_output=True)
     sha = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     place = {k: v for k, v in source.items() if k in ("source", "path")}
-    return {**spec, "source": {**place, "url": checkout.resolve().as_uri(), "sha": sha}}, checkout
+    here = checkout.resolve().as_uri()
+    # Some plugins fetch their own repository again when they start; give them the patched one then too.
+    return {**spec, "source": {**place, "url": here, "sha": sha}, "_instead_of": [source["url"], here]}, checkout
 
 
 def lab_works(folder):
