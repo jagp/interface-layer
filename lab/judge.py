@@ -67,19 +67,22 @@ def judge_hooks(session):
     return list(failures.values()), notes, fired
 
 
-def judge_servers(session):
+def judge_servers(session, asked=None):
     failures, untested, ok = [], [], []
     logs = session.get("servers_log", {})
     for server in ((session.get("init") or {}).get("mcp_servers") or []):
         if server.get("source") not in (None, "plugin") or not server.get("name", "").startswith("plugin:"):
             continue
         short = server["name"].split(":", 2)[-1]
-        text = "\n".join(logs.get(short, []))
+        alone = (asked or {}).get(short) or {}
+        text = "\n".join([*logs.get(short, []), alone.get("err", ""), "" if alone.get("answered") else alone.get("out", "")]).strip()
         program = missing_program(text)
         if server.get("status") == "connected" or server.get("status") == "pending" and "Successfully connected" in text:
             ok.append(short)
         elif server.get("status") in ("needs-auth", "disabled") or (ACCOUNT.search(text) and not program):
             untested.append({"where": f"tool server {short}", "why": "needs an account or key"})
+        elif alone.get("answered") and re.search(r"CONNECT_TIMEOUT|timed out", text):
+            untested.append({"where": f"tool server {short}", "why": "its first start takes longer than Claude Code waits, for example while it downloads itself"})
         elif server.get("status") == "pending" and "Connection failed" not in text:
             untested.append({"where": f"tool server {short}", "why": "still starting when the session ended"})
         elif re.search(r"HTTP transport|https?://", text) and re.search(r"ENOTFOUND|ECONNREFUSED|\b(404|410|5\d\d)\b|timed? ?out", text, re.I):
@@ -137,7 +140,7 @@ def judge(record):
         out["notes"] += [n for n in dict.fromkeys(notes) if n not in out["notes"]]
         for event, count in fired.items():
             out["fired"][event] = out["fired"].get(event, 0) + count
-    failures, out["untested"], out["servers_ok"] = judge_servers(main)
+    failures, out["untested"], out["servers_ok"] = judge_servers(main, record.get("asked"))
     later = set(judge_servers(sessions["compact"])[2]) if "compact" in sessions else set()
     for item in [f for f in failures if f["where"].removeprefix("tool server ") in later]:
         failures.remove(item)                               # it set itself up during the first session

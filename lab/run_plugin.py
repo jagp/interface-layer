@@ -324,6 +324,36 @@ def repeat_check(spec, home, check, times, at_once):
     return [{"ok": d["ok"], "ms": d["ms"], "detail": d["detail"][-300:]} for d in done]
 
 
+def server_table(root, spec):
+    """{name: settings} of the tool servers a plugin declares, wherever it declares them."""
+    def load(path):
+        try:
+            return json.loads(path.read_text("utf-8-sig"))
+        except (OSError, ValueError):
+            return {}
+    found, manifest = {}, load(root / ".claude-plugin" / "plugin.json")
+    sources = [load(root / ".mcp.json"), spec.get("mcpServers"), manifest.get("mcpServers")]
+    for source in sources:
+        if isinstance(source, str):
+            source = load(root / source)
+        if isinstance(source, dict):
+            found.update({k: v for k, v in source.get("mcpServers", source).items() if isinstance(v, dict)})
+    return found
+
+
+def ask_server(settings, root, data, work, env):
+    """Start one tool server by itself and say hello, to hear why it did not start for Claude Code,
+    which keeps little of what a dying server prints."""
+    data.mkdir(parents=True, exist_ok=True)
+    def fill(text):
+        text = str(text).replace("${CLAUDE_PLUGIN_ROOT}", str(root)).replace("${CLAUDE_PLUGIN_DATA}", str(data)).replace("${CLAUDE_PROJECT_DIR}", str(work))
+        return re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: env.get(m[1], m[2] or ""), text)
+    hello = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "lab", "version": "1"}}}
+    extra = {k: fill(v) for k, v in (settings.get("env") or {}).items()}
+    done = run([fill(settings["command"]), *map(fill, settings.get("args") or [])], work, {**env, "CLAUDE_PLUGIN_ROOT": str(root), "CLAUDE_PLUGIN_DATA": str(data), **extra}, 60, json.dumps(hello) + "\n")
+    return {"exit": done["exit"], "timed_out": done["timed_out"], "ms": done["ms"], "answered": '"serverInfo"' in done["out"], "out": tail(done["out"]), "err": tail(done["err"])}
+
+
 def run_one(spec, home, timeout=180):
     home, started = real_folder(home), time.time()
     work, logs = home / "project", home / "logs"
@@ -351,6 +381,10 @@ def run_one(spec, home, timeout=180):
         record["sessions"].append(main)
         session("Say hello", work, env, logs, "chat", timeout)     # a conversation in this folder for /compact to shorten
         record["sessions"].append(session("/compact", work, env, logs, "compact", timeout, ["--continue"]))
+        failed = {x["name"].split(":", 2)[-1] for x in (main["init"] or {}).get("mcp_servers") or [] if x.get("name", "").startswith("plugin:") and x.get("status") != "connected"}
+        if failed and root:
+            record["asked"] = {name: ask_server(settings, Path(root), home / "asked" / name, work, env)
+                               for name, settings in server_table(Path(root), spec).items() if name in failed and settings.get("command")}
         own = [c for c in (main["init"] or {}).get("slash_commands") or [] if c.startswith(spec["name"] + ":")]
         own += [f"{spec['name']}:{s}" if ":" not in s else s for s in (main["init"] or {}).get("skills") or [] if s.startswith(spec["name"] + ":") and s not in own]
         record["commands"] = own
