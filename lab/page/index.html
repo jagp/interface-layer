@@ -1,0 +1,101 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Plugin test lab</title>
+<meta name="claude:search" content="Test results for Claude Code plugins on Windows, Mac and Linux. Pick a plugin and a system to see what ran and the exact error, or look up any plugin in the public catalogs. White page with three thick coloured lines, one per system, like a transit map. Also a plugin compatibility checker or status board.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;650;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111418,#f2f4f7);--soft:light-dark(#555c66,#a6adb8);--line:light-dark(#d8dce2,#2f353e);--pan:light-dark(#f3f5f8,#181c23);--windows:light-dark(#0a5cff,#5b93ff);--mac:light-dark(#d98f00,#ffb400);--linux:light-dark(#00874b,#2fc07e);--red:light-dark(#d41f18,#ff6a63)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(26px,4vw,52px);padding-inline:max(5vw,16px)}.in{max-width:1180px;margin:auto}
+h1{font-size:clamp(32px,4.6vw,52px);line-height:1.05;font-weight:800;letter-spacing:-.02em;margin:0 0 14px;max-width:22ch;text-wrap:balance}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.12;font-weight:800;letter-spacing:-.015em;margin:0 0 10px;text-wrap:balance}h3{font-size:18px;margin:0 0 6px;font-weight:650}
+p{margin:0 0 12px;max-width:68ch}.soft{color:var(--soft)}
+#board{display:grid;grid-template-columns:minmax(120px,1.35fr) repeat(3,minmax(0,1fr));margin-top:26px;position:relative}
+#board .sys{font-weight:800;font-size:18px;text-align:center;padding-bottom:10px}
+#board .pl{display:flex;align-items:center;font-weight:650;overflow-wrap:anywhere;padding-right:10px}
+#board button{appearance:none;border:0;background:none;color:inherit;font:650 14px/1.2 Figtree,Arial,sans-serif;min-height:62px;cursor:pointer;position:relative;display:grid;place-items:center;padding:0}
+#board button::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:12px;margin-left:-6px;background:var(--c)}
+#board button.last::before{bottom:50%}#board button.first::before{top:50%}
+#board span{position:relative;background:var(--bg);border:5px solid var(--c);border-radius:999px;padding:7px 14px;text-align:center}
+#board .breaks span{background:var(--red);border-color:var(--red);color:light-dark(#fff,#111418)}
+#board .wait span{border-style:dotted;color:var(--soft);font-weight:500}
+#board button[aria-pressed=true] span{outline:3px solid var(--ink);outline-offset:3px}
+:is(button,a,input,select):focus-visible{outline:3px solid var(--windows);outline-offset:3px}
+#detail{background:var(--pan);border-radius:14px;padding:22px;margin-top:22px}
+pre{margin:6px 0 14px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.ask{background:#ffb400;color:#111418}.ask .in{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:clamp(20px,4vw,56px)}
+.ask blockquote{margin:0 0 12px;font-size:19px;font-weight:650;line-height:1.4}
+.go{font:650 16px/1 Figtree,Arial,sans-serif;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:#111418;color:#fff;cursor:pointer}
+.ask ul,.how ul{margin:0;padding-left:20px}.ask li,.how li{margin-bottom:7px}
+.find{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+input,select{font:16px Figtree,Arial,sans-serif;min-height:46px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:0 14px}#q{flex:1 1 260px}
+.bar{display:flex;height:26px;border-radius:6px;overflow:hidden;margin:14px 0 8px}.key{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px}.key b{font-size:20px}
+.row{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4px 20px}.row a{color:inherit;font-weight:650;overflow-wrap:anywhere}.row .bad{color:var(--red);overflow-wrap:anywhere}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center}[data-theme=dark] #fixes .go{background:#f2f4f7;color:#111418}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #fixes .go{background:#f2f4f7;color:#111418}}
+.how .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:26px}
+@media(max-width:720px){.ask .in,.row{grid-template-columns:minmax(0,1fr)}#board .sys{font-size:15px}#board .pl{font-size:14px}#board span{padding:6px 7px;font-size:13px;border-width:4px}}
+</style></head><body>
+<main>
+<section class="band"><div class="in"><h1 id="title">Your six plugins on three systems</h1><p id="lead" class="soft">Loading results…</p>
+<div id="board"></div><div id="detail" aria-live="polite"></div></div></section>
+<section class="band" id="fixes" hidden style="padding-top:0"><div class="in"><h2>Tested fixes, ready to use</h2><div id="fixlist"></div></div></section>
+<section class="band" id="defs" hidden style="padding-top:0"><div class="in"><h2>Wrong behaviour that no crash reveals</h2><p class="soft">Agents read each plugin's documentation, tried what it promises, and reproduced these in the released versions. They aren't counted as "breaks" above.</p><div id="deflist"></div></div></section>
+<section class="band" style="background:#0a5cff;color:#fff"><div class="in"><h2>Final check: 25 of 27 hidden bugs caught</h2><div class="bar" style="background:rgba(255,255,255,.3)" role="img" aria-label="25 of 27"><i style="background:#fff;width:92.6%"></i></div>
+<p>A separate agent took bugs that were already fixed in your plugins, put them back one at a time, and ran the lab once on each. The agents that built the lab were told not to look at them. The unchanged releases raised no false alarm in 12 runs.</p>
+<ul style="margin:0;padding-left:20px;max-width:68ch"><li>Both misses are in xray-mod's display. By plugin: cc-gitflow-regulator 4 of 4, claude-tui-dashboard 1 of 1, omnilog 2 of 2, xray-mod 18 of 20.</li><li>The check ran on Linux only, and most of the bugs come from one plugin. knowledge-hub and truename had no bugs to hide.</li><li>This score needs the checks written by hand for your plugins. With the general tests alone, the lab caught 1 of all 80 old bugs. Those tests see plugins that don't install, start or finish, not plugins that quietly do the wrong thing.</li></ul></div></section>
+<section class="band"><div class="in"><h2 id="stitle">Sample of public plugins</h2><p class="soft" id="ssub"></p><div class="bar" id="sbar" aria-hidden="true"></div><div class="key" id="skey"></div><div id="srows" style="margin-top:18px"></div></div></section>
+<section class="band ask"><div class="in"><div><h2>What I need from you</h2><p id="asktext"></p>
+<blockquote id="yes"></blockquote><button class="go" id="copy">Copy this reply</button></div>
+<div><h3>What stays as it is</h3><ul><li>You approved 50 public plugins. The lab refuses every other one until you say otherwise.</li><li>Nothing is sent to any author. You decide what goes out.</li><li>The results themselves stay encrypted in GitHub's logs and readable only here.</li></ul></div></div></section>
+<section class="band"><div class="in"><h2>Look up any public plugin</h2><p id="sum" class="soft">Loading the catalogs…</p><div class="bar" id="bar" aria-hidden="true"></div><div class="key" id="key"></div>
+<div class="find"><input id="q" type="search" placeholder="Plugin name" aria-label="Plugin name"><select id="f" aria-label="Show"><option value="">All</option><option value="gone">Can't be fetched</option><option value="suspect">Faults found by reading</option><option value="read">Nothing found by reading</option><option value="unknown">Not checked</option></select></div>
+<div id="rows"></div><p id="more" class="soft"></p></div></section>
+<section class="band how" style="background:var(--pan)"><div class="in"><div><h3>How a test works</h3><p>The lab installs the plugin in real Claude Code on a new machine. A fake model on that machine plays a fixed script: write, read and edit files, run commands, fail one, commit, start a helper, open a worktree, shorten the conversation. Every hook, tool server and command of the plugin gets its chance to run.</p></div>
+<div><h3>How it avoids blaming a plugin wrongly</h3><p>Before each batch, 18 small plugins with known answers go through the same lab, 12 of them broken on purpose. Each machine also checks one good and one broken plugin before it starts.</p></div>
+<div><h3>What it can't see yet</h3><ul><li>Wrong results without an error, unless a plugin has its own checks. Today only your six do.</li><li>Whether advice in a skill is any good: the fake model doesn't think.</li><li>The interactive screen, such as panes and the status line in a terminal.</li><li>Anything behind an account. That is marked untested, not broken.</li></ul></div></div></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),E=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const SYS=[['windows','Windows'],['mac','Mac'],['linux','Linux']],WORD={works:'Works',breaks:'Breaks',untested:'Untested'};
+let six=[],pick=null;
+const n=(k,w)=>k+' '+w+(k==1?'':'s');
+function detail(p,s){const r=p.results[s],d=$('detail'),label=SYS.find(x=>x[0]==s)[1];d.replaceChildren(E('h3','',p.name+' on '+label));
+ if(!r){d.append(E('p','soft','No result yet. The machine is still waiting in GitHub\'s queue.'));return}
+ const fired=Object.entries(r.fired).map(([k,v])=>k+' '+v+'×').join(', ');
+ d.append(E('p','',(r.verdict=='works'?'Nothing failed. ':r.verdict=='breaks'?n(r.failures.length,'failure')+'. ':'')+'Ran '+(fired?'hooks ('+fired+'), ':'')+r.commands+(r.commands==1?' command or skill':' commands or skills')+(r.behaviour&&r.verdict=='works'?', '+n(r.behaviour,'behaviour check'):'')+' in '+r.seconds+' seconds, with Claude Code '+r.claude+'.'));
+ for(const f of r.failures){d.append(E('h3','',f.what+': '+f.where),E('pre','',f.evidence||'(no output)'))}
+ for(const u of r.untested)d.append(E('p','','Untested: '+u.where+', '+u.why+'.'));
+ for(const t of r.own){d.append(E('p','soft','The plugin\'s own tests ('+t.suite.split(/[\\/ ]/).pop()+'): '+(t.exit===0?'passed':t.exit===null?'can\'t run here, '+t.out:'failed')+'.'));if(t.exit)d.append(E('pre','',t.out))}}
+function board(){const b=$('board');b.replaceChildren(E('div'),...SYS.map(([k,l])=>{const e=E('div','sys',l);e.style.color='var(--'+k+')';return e}));
+ six.forEach((p,i)=>{b.append(E('div','pl',p.name));for(const[k,l]of SYS){const r=p.results[k],e=E('button',(r?r.verdict:'wait')+(i==0?' first':'')+(i==six.length-1?' last':''));e.style.setProperty('--c','var(--'+k+')');e.append(E('span','',r?WORD[r.verdict]:'Queued'));e.setAttribute('aria-label',p.name+' on '+l+': '+(r?WORD[r.verdict]:'queued'));e.setAttribute('aria-pressed',pick==p.name+k);e.onclick=()=>{pick=p.name+k;board();detail(p,k)};b.append(e)}})}
+fetch('six.json').then(r=>r.json()).then(d=>{six=d;const all=six.flatMap(p=>SYS.map(([k,l])=>[p,k,l,p.results[k]])),done=all.filter(x=>x[3]),bad=done.filter(x=>x[3].verdict=='breaks');
+ const names=[...new Set(bad.map(x=>x[0].name))];
+ $('title').textContent=!bad.length?'All your plugins work so far':names.length==1?names[0]+' breaks on '+bad.map(x=>x[2]).join(' and ')+(done.length<all.length?'; the rest work so far':'; the rest work'):names.length+' of your six plugins break somewhere';
+ $('lead').textContent=done.length+' of '+all.length+' results are in. Choose any result to see what ran and the exact error.';
+ const D=six.filter(p=>p.defects.length);$('defs').hidden=!D.length;$('deflist').replaceChildren(...D.map(p=>{const e=E('div','row'),u=E('ul');u.style.cssText='margin:0;padding-left:20px';u.append(...p.defects.map(t=>E('li','',t)));e.append(E('b','',p.name),u);return e}));
+ const first=bad[0]||done[0];if(first){pick=first[0].name+first[1];detail(first[0],first[1])}board()}).catch(()=>{$('lead').textContent='The results did not load. Reload the page to try again.'});
+const TOTAL=2588;let rows=[];const K=[['read','Nothing found by reading','var(--linux)'],['suspect','Faults found by reading','var(--mac)'],['gone',"Can't be fetched",'var(--red)'],['unknown','Not checked','var(--soft)']];
+function show(){const q=$('q').value.trim().toLowerCase(),f=$('f').value,m=rows.filter(r=>(!f||r.s==f)&&(!q||r.n.toLowerCase().includes(q)));
+ $('rows').replaceChildren(...m.slice(0,40).map(r=>{const e=E('div','row'),a=E('div');if(/^https:\/\//.test(r.u)){const l=E('a','',r.n);l.href=r.u;a.append(l)}else a.append(E('b','',r.n));a.append(E('div','soft',r.c+' catalog'));
+  const b=E('div');for(const w of r.w)b.append(E('div','bad',w));if(r.h)b.append(E('div','',r.h));if(r.l)b.append(E('div','soft','Licence: '+r.l));e.append(a,b);return e}));
+ $('more').textContent=m.length>40?'Showing 40 of '+m.length+'. Type a name to narrow it.':m.length?'':'No plugin matches.'}
+fetch('plugins.json').then(r=>r.json()).then(d=>{rows=d;const c=k=>rows.filter(r=>r.s==k).length;
+ $('sum').textContent=rows.length?(rows.length<TOTAL?rows.length.toLocaleString('en')+' of '+TOTAL.toLocaleString('en'):'All '+TOTAL.toLocaleString('en'))+' entries in Anthropic\'s community and official catalogs, downloaded and read, not run. Some plugins are in both.':'The catalogs are still being read.';
+ $('bar').replaceChildren(...K.map(([k,l,v])=>{const e=E('i');e.style.cssText='background:'+v+';width:'+c(k)/rows.length*100+'%';return e}));
+ $('key').replaceChildren(...K.filter(([k])=>c(k)).map(([k,l,v])=>{const e=E('div'),b=E('b','',c(k).toLocaleString('en')+' ');b.style.color=v;e.append(b,l);return e}));show()}).catch(()=>{$('sum').textContent='The catalogs did not load. Reload the page to try again.'});
+fetch('fixes.json').then(r=>r.json()).then(F=>{$('fixes').hidden=!F.length;$('fixlist').replaceChildren(...F.map(f=>{const e=E('div','row'),a=E('div'),b=E('div'),first=(f.text.match(/^# (.*)/)||[,''])[1];a.append(E('b','',f.plugin),E('div','',first));
+ if(f.proof)b.append(E('div','',f.proof+'.'));
+ for(const[k,l]of SYS)if(f.after[k]&&!f.proof)b.append(E('div','',l+': '+(f.before[k]?WORD[f.before[k]].toLowerCase()+' before, ':'')+WORD[f.after[k].verdict].toLowerCase()+' after'));
+ const m=E('details');m.append(E('summary','','Description for the pull request'),E('pre','',f.text));
+ const copy=(t,w)=>{const c=E('button','go',t);c.style.margin='10px 10px 0 0';c.onclick=async()=>{try{await navigator.clipboard.writeText(w);c.textContent='Copied'}catch{c.textContent='Copying was refused'}};return c};
+ b.append(copy('Copy patch',f.patch),copy('Copy description',f.text),m);e.append(a,b);return e}))}).catch(()=>{});
+fetch('sample.json').then(r=>r.json()).then(d=>{$('ssub').textContent=d.note;$('stitle').textContent=d.title;$('asktext').textContent=d.ask;$('yes').textContent=d.yes;const n=d.groups.reduce((a,g)=>a+g.count,0),V={bad:'var(--red)',cat:'var(--mac)',gone:'var(--soft)',part:'var(--windows)',ok:'var(--linux)'};
+ $('sbar').replaceChildren(...d.groups.map(g=>{const e=E('i');e.style.cssText='background:'+V[g.tone]+';width:'+g.count/n*100+'%';return e}));
+ $('skey').replaceChildren(...d.groups.map(g=>{const e=E('div'),b=E('b','',g.count+' ');b.style.color=V[g.tone];e.append(b,g.label);return e}));
+ $('srows').replaceChildren(...d.rows.map(r=>{const e=E('div','row'),a=E('div'),b=E('div');a.append(E('b','',r.name),E('div','soft',r.where));b.append(E('div','',r.what),E('div','soft',r.fix));e.append(a,b);return e}))}).catch(()=>{$('ssub').textContent='The sample did not load. Reload the page to try again.'});
+$('q').oninput=show;$('f').onchange=show;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('yes').textContent);$('copy').textContent='Copied. Paste it in our chat'}catch{$('copy').textContent='Select the sentence above to copy it'}};
+}</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i);h?.snapshot(()=>({q:$('q').value,f:$('f').value}));h?.ready(d=>{if(d?.q||d?.f){$('q').value=d.q||'';$('f').value=d.f||'';$('q').dispatchEvent(new Event('input'))}})</script>
+</body></html>

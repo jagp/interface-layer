@@ -1,0 +1,606 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 721a1cb..8daf4bf 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -5,6 +5,15 @@ the `dev-strap` plugin omnilog was split out of. Format follows
+ [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is
+ [SemVer](https://semver.org/spec/v2.0.0.html).
+ 
++## [Unreleased]
++
++### Fixed
++
++- **Mac and Linux log at all.** Every hook called `powershell`, which those systems do not
++  have, so each one ended with exit code 127 and nothing was written. The hook commands
++  now run `omnilog.sh` + `omnilog.pl` on anything but Windows; Windows still runs the
++  same PowerShell command. Covered by `tests/unix-hooks.sh`.
++
+ ## [1.1.0]
+ 
+ ### Changed
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 22b002a..c276081 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## What this repo is
+ 
+-omnilog is a **Claude Code plugin**, written entirely in Windows PowerShell: an
++omnilog is a **Claude Code plugin**, written in Windows PowerShell with a Perl port for Mac and Linux: an
+ append-only action log. Hooks append one ASCII line to `.claude/.omnilog/.omnilog.md` per tool
+ call, per response (with real token cost), and per subagent finish. It was split out of the
+ retired `dev-strap` plugin (history preserved, the `ado` task board dropped).
+@@ -33,8 +33,8 @@ trunk fmt
+ 
+ Everything targets **Windows PowerShell 5.1** (`powershell`, not `pwsh`);
+ `tests/portability.ps1` optionally checks pwsh 7+ parity when available. On a
+-non-Windows machine without PowerShell installed, the suite cannot run — say so rather
+-than substituting a different verification.
++non-Windows machine without PowerShell installed, only `sh tests/unix-hooks.sh` can run —
++say so rather than substituting a different verification.
+ 
+ Known failures: none. The full suite is expected to pass.
+ 
+@@ -48,6 +48,14 @@ Stop, StopFailure ───────────────> omnilog-stop.ps
+ SubagentStop ────────────────────> omnilog-subagentstop.ps1
+ ```
+ 
++On Mac and Linux all three rows run `omnilog.sh`, which hands over to `omnilog.pl`: the same
++rules in Perl. A rule changed in a `.ps1` file must be changed there too.
++
++Each command in `hooks/hooks.json` has two lines and must stay valid in **both** a POSIX shell
++and PowerShell (Windows without Git Bash). Line 1 is for `sh`: unless `$OS` is
++`Windows_NT` it runs `omnilog.sh` and stops. PowerShell reads `"\"` as a whole string and the rest
++of line 1 as a comment. Line 2 is the Windows command.
++
+ Hooks are registered in `hooks/hooks.json`. Paths use `${CLAUDE_PLUGIN_ROOT}` and must
+ stay double-quoted (plugin cache paths contain spaces).
+ 
+diff --git a/README.md b/README.md
+index e06af56..32a701b 100644
+--- a/README.md
++++ b/README.md
+@@ -49,6 +49,8 @@ Three hook scripts, registered for five [Claude Code hook](https://code.claude.c
+ 
+ `omnilog-lib.ps1` is the single source of truth for the log's invariants: it reads stdin as UTF-8, forces **ASCII-only** single-line output, and resolves the log path.
+ 
++On **Mac and Linux** the same hooks run `omnilog.pl` instead, which writes the same lines by the same rules. It needs only the `perl` that macOS and the usual Linux distributions already include; PowerShell is not required. If there is no `perl` either, nothing is logged and `.claude/.omnilog/NOT-LOGGING.txt` says so.
++
+ The `Stop` token cost is computed by walking the session transcript backward to the start of the turn (stepping over tool results and the `isMeta` lines Claude Code injects mid-turn), deduplicating by `requestId` (Claude Code writes one JSONL line per content block, all sharing a request's `usage`), excluding `<synthetic>` messages, and summing `output_tokens`. The full, cross-version-verified schema is documented in [`docs/autologging.md`](docs/autologging.md).
+ 
+ ## Logging scope
+@@ -88,7 +90,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-all.ps1
+ ```
+ 
+ `run-all.ps1` auto-discovers every `tests/*.ps1`, so adding a test needs no wiring.
+-Everything targets Windows PowerShell 5.1.
++These target Windows PowerShell 5.1. The Mac and Linux side has its own test:
++
++```sh
++sh tests/unix-hooks.sh
++```
+ 
+ ## Repository layout
+ 
+@@ -102,9 +108,11 @@ omnilog/
+ │       ├── omnilog-lib.ps1        # shared: UTF-8 stdin, ASCII one-liners, scope
+ │       ├── omnilog-tool.ps1       # PostToolUse
+ │       ├── omnilog-stop.ps1       # Stop (real token cost)
+-│       └── omnilog-subagentstop.ps1
++│       ├── omnilog-subagentstop.ps1
++│       ├── omnilog.sh            # Mac/Linux entry point
++│       └── omnilog.pl            # Mac/Linux: the same rules in Perl
+ ├── docs/autologging.md            # verified hook-schema reference
+-├── tests/                         # atomic PowerShell tests + run-all.ps1
++├── tests/                         # atomic PowerShell tests + run-all.ps1; unix-hooks.sh
+ ├── evals/                         # transcript-fixture corpus (fixtures git-ignored)
+ └── .trunk/                        # Trunk linter configuration
+ ```
+diff --git a/commands/omnilog-scope.md b/commands/omnilog-scope.md
+index 148db58..32978c8 100644
+--- a/commands/omnilog-scope.md
++++ b/commands/omnilog-scope.md
+@@ -9,7 +9,8 @@ Ask the user which logging scope they want for this project, then write
+ - **per-project** (default): log to `.claude/.omnilog/.omnilog.md` in this repo. The
+   file and its self-ignoring folder are created on the first logged action.
+ - **global**: log to one shared file across all projects. Ask for a path; default to
+-  `%USERPROFILE%\.claude\omnilog.md` if they have no preference.
++  `%USERPROFILE%\.claude\omnilog.md` (`~/.claude/omnilog.md` on Mac and Linux) if they
++  have no preference.
+ - **off**: disable omnilog for this project.
+ 
+ Write the file as YAML frontmatter, e.g. for global:
+diff --git a/hooks/hooks.json b/hooks/hooks.json
+index 9818de1..cff9102 100644
+--- a/hooks/hooks.json
++++ b/hooks/hooks.json
+@@ -7,7 +7,7 @@
+         "hooks": [
+           {
+             "type": "command",
+-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-tool.ps1\""
++            "command": "echo \"\\\" >$null #\" >/dev/null; [ \"$OS\" = Windows_NT ] || exec sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog.sh\" tool\npowershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-tool.ps1\""
+           }
+         ]
+       }
+@@ -18,7 +18,7 @@
+         "hooks": [
+           {
+             "type": "command",
+-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-tool.ps1\""
++            "command": "echo \"\\\" >$null #\" >/dev/null; [ \"$OS\" = Windows_NT ] || exec sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog.sh\" tool\npowershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-tool.ps1\""
+           }
+         ]
+       }
+@@ -29,7 +29,7 @@
+         "hooks": [
+           {
+             "type": "command",
+-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-stop.ps1\""
++            "command": "echo \"\\\" >$null #\" >/dev/null; [ \"$OS\" = Windows_NT ] || exec sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog.sh\" stop\npowershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-stop.ps1\""
+           }
+         ]
+       }
+@@ -40,7 +40,7 @@
+         "hooks": [
+           {
+             "type": "command",
+-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-stop.ps1\""
++            "command": "echo \"\\\" >$null #\" >/dev/null; [ \"$OS\" = Windows_NT ] || exec sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog.sh\" stop\npowershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-stop.ps1\""
+           }
+         ]
+       }
+@@ -51,7 +51,7 @@
+         "hooks": [
+           {
+             "type": "command",
+-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-subagentstop.ps1\""
++            "command": "echo \"\\\" >$null #\" >/dev/null; [ \"$OS\" = Windows_NT ] || exec sh \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog.sh\" subagentstop\npowershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/omnilog-subagentstop.ps1\""
+           }
+         ]
+       }
+diff --git a/hooks/scripts/omnilog.pl b/hooks/scripts/omnilog.pl
+new file mode 100644
+index 0000000..0f633a4
+--- /dev/null
++++ b/hooks/scripts/omnilog.pl
+@@ -0,0 +1,268 @@
++# The omnilog hooks for Mac and Linux, where there is no Windows PowerShell. Same log, same
++# rules as omnilog-lib.ps1 / -tool.ps1 / -stop.ps1 / -subagentstop.ps1: those files explain
++# WHY each rule exists, and a change to one side belongs in the other. tests/unix-hooks.sh
++# compares the two line by line wherever PowerShell is installed.
++# Core Perl only, and no JSON::PP: Debian's base Perl lacks it, and it needs most of a second
++# per MB, which a hook that sees every tool result cannot afford.
++# Usage: perl omnilog.pl tool|stop|subagentstop  (payload on stdin). exit 0 (never blocks).
++use strict;
++use warnings;
++use File::Basename qw(basename dirname);
++use File::Path qw(make_path);
++use POSIX qw(strftime);
++
++# --- JSON -------------------------------------------------------------------------------
++# Decodes the text in $_ from pos(). true -> 'True', false -> 'False', null -> undef.
++# Dies on malformed input. %span: where each top-level value sits in $text.
++my ($text, %span, $depth);
++my %escape = (b => "\b", f => "\f", n => "\n", r => "\r", t => "\t");
++
++sub json_string {
++  my $s = '';
++  while (1) {
++    if    (/\G([^"\\]+)/gc)             { $s .= $1 }
++    elsif (/\G"/gc)                     { return $s }
++    elsif (/\G\\u([0-9a-fA-F]{4})/gc)   { my $c = hex $1; $s .= $c >= 0xD800 && $c <= 0xDFFF ? "\x{FFFD}" : chr $c }
++    elsif (/\G\\([bfnrt])/gc)           { $s .= $escape{$1} }
++    elsif (/\G\\(["\\\/])/gc)           { $s .= $1 }
++    else                                { die "bad string\n" }
++  }
++}
++
++sub json_value {
++  /\G\s+/gc;
++  return json_string() if /\G"/gc;
++  return $1 if /\G(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)/gc;
++  return 'True' if /\Gtrue\b/gc;
++  return 'False' if /\Gfalse\b/gc;
++  return undef if /\Gnull\b/gc;
++  if (/\G\[\s*/gc) {
++    my @list;
++    return \@list if /\G\]/gc;
++    $depth++;
++    do { push @list, scalar json_value(); /\G\s+/gc } while /\G,/gc;
++    $depth--;
++    /\G\]/gc or die "bad array\n";
++    return \@list;
++  }
++  /\G\{\s*/gc or die "bad value\n";
++  my %map;
++  return \%map if /\G\}/gc;
++  $depth++;
++  do {
++    /\G\s*"/gc or die "bad key\n";
++    my $key = json_string();
++    /\G\s*:\s*/gc or die "bad object\n";
++    my $start = pos;
++    $map{$key} = json_value();
++    $span{$key} = [$start, pos() - $start] if $depth == 1;
++    /\G\s+/gc;
++  } while /\G,/gc;
++  $depth--;
++  /\G\}/gc or die "bad object\n";
++  return \%map;
++}
++
++sub from_json {
++  local $_ = shift;
++  utf8::decode($_) or s/[\x80-\xFF]/?/g;
++  s/^\x{FEFF}//;
++  $text = $_;
++  pos = $depth = 0;
++  %span = ();
++  my $value = json_value();
++  /\G\s*\z/gc or die "trailing text\n";
++  return $value;
++}
++
++sub field {    # field($o, 'a', 'b') = $o.a.b, undef when any step is missing
++  my $v = shift;
++  for my $key (@_) { return undef if ref $v ne 'HASH'; $v = $v->{$key} }
++  return $v;
++}
++
++sub str {      # PowerShell's [string]: missing -> '', a list -> its items joined by spaces.
++               # An object -> '' (PowerShell prints its fields, which would be raw material).
++  my $v = shift;
++  return '' if !defined $v || ref $v eq 'HASH';
++  return ref $v ? join(' ', map { str($_) } @$v) : $v;
++}
++
++# --- omnilog-lib.ps1 --------------------------------------------------------------------
++sub to_ascii {
++  my $s = shift;
++  $s =~ s/[\t-\r\x{85}\p{Z}]/ /g;
++  $s =~ s/\x{2026}/.../g;
++  $s =~ tr/\x{2013}\x{2014}\x{2018}\x{2019}\x{201C}\x{201D}\x{2022}/\-\-''""*/;
++  $s =~ s/[^\x{0}-\x{FFFF}]/??/g;    # .NET counts these as two characters
++  $s =~ s/[^\x20-\x7E]/?/g;
++  return $s;
++}
++
++sub to_bool {  # 1 / 0, or undef for an unrecognized value (treat as unset)
++  my $v = lc(shift // '');
++  s/^\s+|\s+$//g, s/^"+|"+$//g for $v;
++  return $v =~ /^(?:false|off|no|0|disabled)$/ ? 0 : $v =~ /^(?:true|on|yes|1|enabled)$/ ? 1 : undef;
++}
++
++sub read_lines {
++  open my $in, '<:raw', shift or return;
++  local $/;
++  return split /\r\n|\n|\r/, <$in> // '';
++}
++
++sub config {   # .claude/omnilog.local.md: keys count only inside the --- fence, if it has one
++  my %c = (scope => 'per-project');
++  my $project = $ENV{CLAUDE_PROJECT_DIR} or return %c;
++  my @lines = read_lines("$project/.claude/omnilog.local.md");
++  $lines[0] =~ s/^\xEF\xBB\xBF// if @lines;
++  if (@lines && $lines[0] =~ /^\s*---\s*$/) {
++    my ($close) = grep { $lines[$_] =~ /^\s*---\s*$/ } 1 .. $#lines;
++    @lines = @lines[1 .. $close - 1] if $close;
++  }
++  for (@lines) {
++    if    (/^\s*scope:\s*(\S+)/i)     { ($c{scope} = lc $1) =~ s/^"+|"+$//g }
++    elsif (/^\s*path:\s*(.+?)\s*$/i)  { ($c{path} = $1) =~ s/^"+|"+$//g }
++    elsif (/^\s*enabled:\s*(\S+)/i)   { $c{enabled} = to_bool($1) }
++  }
++  return %c;
++}
++
++sub at_home { my $path = shift; $path =~ s/^~(?=\/|$)/$ENV{HOME}/ if $ENV{HOME}; return $path }
++
++sub target {   # the log path, or undef meaning "do not log"
++  return undef if !(to_bool($ENV{OMNILOG_ENABLED}) // 1);
++  my $file = $ENV{OMNILOG_FILE} // '';
++  $file =~ s/^\s+|\s+$//g;
++  return at_home($file) if length $file;
++  my %c = config();
++  return undef if !($c{enabled} // 1) || $c{scope} eq 'off';
++  if ($c{scope} eq 'global') {
++    my $home = $ENV{USERPROFILE} || $ENV{HOME} || return undef;
++    return $c{path} ? at_home($c{path}) : ($ENV{CLAUDE_CONFIG_DIR} || "$home/.claude") . '/omnilog.md';
++  }
++  my $root = $ENV{CLAUDE_PROJECT_DIR} || '.';
++  return undef if !-d $root;
++  my ($current, $legacy) = ("$root/.claude/.omnilog/.omnilog.md", "$root/omnilog.md");
++  return !-e $current && -f $legacy ? $legacy : $current;
++}
++
++sub write_entry {
++  my ($detail, $tag) = map { to_ascii($_) } @_;
++  my $log = target() // return;
++  my $dir = dirname($log);
++  make_path($dir) if !-d $dir;
++  if (!-e $log && lc basename($dir) eq '.omnilog' && !-e "$dir/.gitignore") {
++    open my $ignore, '>', "$dir/.gitignore" or die "no .gitignore\n";
++    print $ignore "*\n";
++  }
++  $detail =~ s/ +/ /g;
++  $detail =~ s/^ | $//g;
++  my $line = strftime('[%y-%m-%d %H:%M] ', localtime) . (length $detail ? "$detail " : '') . "<$tag>\n";
++  open my $out, '>>', $log or return;
++  syswrite $out, $line;    # one append per line, so hooks running side by side never mix or drop
++}
++
++# --- omnilog-tool.ps1 -------------------------------------------------------------------
++sub project_relative {
++  use feature 'unicode_strings';    # lc: accented letters too
++  my $path = shift;
++  my $project = $ENV{CLAUDE_PROJECT_DIR} or return $path;
++  utf8::decode($project);
++  my ($prefix, $folded) = map { lc tr/\//\\/r } $project, $path;
++  $prefix =~ s/\\*$/\\/;
++  return index($folded, $prefix) == 0 ? substr($path, length $prefix) : $path;
++}
++
++sub url_host { # host only: the rest of a URL can carry credentials. Not a URL -> nothing.
++  return '' if shift !~ m{^\s*[a-z][a-z0-9+.-]*://(?:[^/?#\\\s@]*@)?(\[[0-9a-f:.]+\]|[^:/?#@\\\s]+)(?::\d*)?(?:[/?#\\]|\s*$)}i;
++  return lc $1;
++}
++
++sub tool {
++  my $o = shift;
++  my ($tool, $in, $detail) = (str($o->{tool_name}), $o->{tool_input}, '');
++  if ($tool =~ /^(?:Agent|Task)$/i) {
++    my $reply = $o->{tool_response};
++    $reply = substr($text, $span{tool_response}[0], $span{tool_response}[1]) if ref $reply;    # its JSON text
++    $detail = 'Spun off new subagent';
++    $detail .= ' (#' . substr($1, 0, 8) . ')' if str($reply) =~ /agent_?[Ii]d["':\s]+([0-9a-fA-F]{6,})/;
++    my $purpose = str(field($in, 'description'));
++    $detail .= " for $purpose" if length $purpose;
++  }
++  elsif ($tool =~ /^(?:Bash|PowerShell)$/i)                        { $detail = str(field($in, 'description')) }
++  elsif ($tool =~ /^(?:Edit|Write|Read|NotebookEdit|MultiEdit)$/i) { $detail = project_relative(str(field($in, 'file_path'))) }
++  elsif ($tool =~ /^(?:Grep|Glob)$/i)                              { $detail = str(field($in, 'pattern')) }
++  elsif ($tool =~ /^Skill$/i)                                      { $detail = str(field($in, 'skill')) }
++  elsif ($tool =~ /^(?:ToolSearch|WebSearch)$/i)                   { $detail = str(field($in, 'query')) }
++  elsif ($tool =~ /^WebFetch$/i)                                   { $detail = url_host(str(field($in, 'url'))) }
++  # MCP/other: inputs are user data, so the bare tool name is all that is logged
++  $detail = length $detail ? "failed: $detail" : 'failed' if str($o->{hook_event_name}) eq 'PostToolUseFailure';
++  write_entry($detail, $tool);
++}
++
++# --- omnilog-stop.ps1 -------------------------------------------------------------------
++sub entry { my $e = eval { from_json(shift) }; return ref $e eq 'HASH' ? $e : undef }
++
++sub blocks { my $c = field(shift, 'message', 'content'); return ref $c eq 'ARRAY' ? @$c : () }
++
++sub is_tool_result { my ($first) = blocks(shift); return str(field($first, 'type')) eq 'tool_result' }
++
++sub turn_open { # was a tool call still in flight just before this line?
++  my ($lines, $index) = @_;
++  while (--$index >= 0) {
++    my $prev = entry($lines->[$index]) or next;
++    my $type = str($prev->{type});
++    return scalar grep { str(field($_, 'type')) eq 'tool_use' } blocks($prev) if $type eq 'assistant';
++    next if $type ne 'user';
++    return 1 if is_tool_result($prev);
++    return 0 if str($prev->{isMeta}) ne 'True';
++  }
++  return 0;
++}
++
++sub stop {
++  my $o = shift;
++  return if str($o->{stop_hook_active}) eq 'True';
++  my $event = str($o->{hook_event_name}) eq 'StopFailure' ? 'StopFailure' : 'Stop';
++  my $path = str($o->{transcript_path});
++  utf8::encode($path);
++  my @lines = read_lines($path);
++  my (%tools, %requests, $cost);
++  for (my $i = $#lines; $i >= 0; $i--) {
++    my $e = entry($lines[$i]) or next;
++    my $type = str($e->{type});
++    if ($type eq 'user') {
++      next if is_tool_result($e) || (str($e->{isMeta}) eq 'True' && turn_open(\@lines, $i));
++      last;    # the prompt that opened this turn
++    }
++    next if $type ne 'assistant' || str(field($e, 'message', 'model')) eq '<synthetic>';
++    my ($id, $out) = (str($e->{requestId}), str(field($e, 'message', 'usage', 'output_tokens')));
++    $cost += $out if length $id && $out =~ /^\d+$/ && !$requests{$id}++;
++    $tools{ $_->{id} } = 1 for grep { str(field($_, 'type')) eq 'tool_use' && $_->{id} } blocks($e);
++  }
++  write_entry(($event eq 'Stop' ? 'response - ' : 'response failed - ') . keys(%tools) . ' tool call(s)',
++    defined $cost ? "$event:$cost" : $event);
++}
++
++# --- omnilog-subagentstop.ps1 -----------------------------------------------------------
++sub subagentstop {
++  my $o = shift;
++  my $id = substr(str($o->{agent_id}) || str($o->{agentId}), 0, 8);
++  my $type = str($o->{agent_type}) || str($o->{subagent_type});
++  write_entry('Subagent finished' . (length $id ? " (#$id)" : '') . (length $type ? " $type" : ''), 'SubagentStop');
++}
++
++eval {
++  local $SIG{__WARN__} = sub { };
++  binmode STDIN;
++  my $raw = do { local $/; <STDIN> } // '';
++  exit 0 if !length $raw;
++  my $o = from_json($raw);
++  $o = {} if ref $o ne 'HASH';
++  my $event = $ARGV[0] // '';
++  if ($event eq 'tool') { tool($o) }
++  elsif ($event eq 'stop') { stop($o) }
++  elsif ($event eq 'subagentstop') { subagentstop($o) }
++};
++exit 0;
+diff --git a/hooks/scripts/omnilog.sh b/hooks/scripts/omnilog.sh
+new file mode 100644
+index 0000000..79c41fd
+--- /dev/null
++++ b/hooks/scripts/omnilog.sh
+@@ -0,0 +1,28 @@
++#!/bin/sh
++# Mac / Linux entry point. hooks.json comes here unless $OS says Windows_NT, which Windows
++# always sets. Usage: omnilog.sh tool|stop|subagentstop  (payload on stdin)
++#
++# The work is done in Perl (omnilog.pl): it is part of macOS and of the base system of the
++# usual Linux distributions, while Node and Python may both be missing next to a native
++# Claude Code install (and calling python3 on a bare Mac opens an install dialog).
++#
++# No Perl: leave one note where the log would have been, then stay quiet. Any setting that
++# could move or stop the log means stderr only, because nothing here can read the config.
++# exit 0 always (never blocks).
++if command -v perl >/dev/null 2>&1; then
++  perl "$(dirname "$0")/omnilog.pl" "$1"
++  exit 0
++fi
++
++note='omnilog is not logging: it needs perl on this machine, and none is on PATH.'
++dir=$CLAUDE_PROJECT_DIR/.claude/.omnilog
++if [ -z "$OMNILOG_ENABLED$OMNILOG_FILE" ] && [ -n "$CLAUDE_PROJECT_DIR" ] && [ -d "$CLAUDE_PROJECT_DIR" ] &&
++  [ ! -e "$CLAUDE_PROJECT_DIR/.claude/omnilog.local.md" ]; then
++  [ -e "$dir/NOT-LOGGING.txt" ] && exit 0
++  if mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ]; then
++    [ -e "$dir/.gitignore" ] || echo '*' >"$dir/.gitignore"
++    echo "$note" >"$dir/NOT-LOGGING.txt"
++  fi
++fi
++echo "$note" >&2
++exit 0
+diff --git a/tests/plugin-manifest.ps1 b/tests/plugin-manifest.ps1
+index 8df99c4..6bdc616 100644
+--- a/tests/plugin-manifest.ps1
++++ b/tests/plugin-manifest.ps1
+@@ -37,9 +37,17 @@ foreach ($cmd in $cmds) {
+   # The script path MUST be wrapped in quotes: installed plugin roots live under
+   # paths with spaces (e.g. ...\plugins\cache\...). Unquoted = broken activation.
+   Check "quoted plugin-root path   ($label)" ($cmd -match '"\$\{CLAUDE_PLUGIN_ROOT\}[^"]+"')
+-  $m = [regex]::Match($cmd, '\$\{CLAUDE_PLUGIN_ROOT\}[/\\]([^"]+)')
+-  $rel = if ($m.Success) { $m.Groups[1].Value -replace '/', '\' } else { $null }
+-  Check "script exists             ($label)" ($rel -and (Test-Path -LiteralPath (Join-Path $root $rel)))
++  $refs = [regex]::Matches($cmd, '\$\{CLAUDE_PLUGIN_ROOT\}[/\\]([^"]+)')
++  Check "names both entry points   ($label)" ($refs.Count -eq 2)     # omnilog.sh + the .ps1
++  foreach ($m in $refs) {
++    $rel = $m.Groups[1].Value -replace '/', '\'
++    Check "script exists             ($rel)" (Test-Path -LiteralPath (Join-Path $root $rel))
++  }
++  # Windows without Git Bash runs the command in PowerShell, which must see nothing but the
++  # .ps1 call: line 1 is a silenced string plus a comment.
++  $errs = $null
++  $seen = @([System.Management.Automation.PSParser]::Tokenize($cmd, [ref]$errs) | Where-Object { $_.Type -eq 'Command' } | ForEach-Object { $_.Content })
++  Check "PowerShell sees only .ps1 ($label)" ($errs.Count -eq 0 -and ($seen -join ' ') -eq 'echo powershell')
+ }
+ 
+ # --- every shipped script parses under 5.1, and is pure ASCII --------------------
+diff --git a/tests/unix-hooks.sh b/tests/unix-hooks.sh
+new file mode 100644
+index 0000000..0c820c9
+--- /dev/null
++++ b/tests/unix-hooks.sh
+@@ -0,0 +1,105 @@
++#!/bin/sh
++# TEST (e2e): the hooks on Mac and Linux. Fires the real commands from hooks.json through
++# /bin/sh, as Claude Code does, with a PATH that has no `powershell`, and compares the log with
++# the lines omnilog-*.ps1 writes. Where a `powershell` IS on PATH, every case is also run
++# through the .ps1 scripts and the two must agree. Needs sh + perl; exit 0 = pass, 1 = fail.
++#   sh tests/unix-hooks.sh
++root=$(cd "$(dirname "$0")/.." && pwd)
++box=$(mktemp -d) && trap 'rm -rf "$box"' EXIT
++unset OMNILOG_FILE OMNILOG_ENABLED CLAUDE_CONFIG_DIR OS
++fail=0
++check() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1"; echo "         want: $3"; echo "         got:  $2"; fail=$((fail + 1)); fi; }
++
++# The plugin sits in a folder with spaces, like the plugin cache may. bin/ is a PATH without
++# `powershell`; nothing/ is one without perl either.
++CLAUDE_PLUGIN_ROOT="$box/plugin cache/omnilog"
++CLAUDE_PROJECT_DIR="$box/my proj"
++export CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR
++mkdir -p "$CLAUDE_PLUGIN_ROOT" "$CLAUDE_PROJECT_DIR" "$box/bin" "$box/nothing"
++cp -R "$root/hooks" "$CLAUDE_PLUGIN_ROOT/"
++for p in sh perl dirname mkdir; do ln -s "$(command -v $p)" "$box/bin/$p"; done
++for p in sh dirname mkdir; do ln -s "$(command -v $p)" "$box/nothing/$p"; done
++log=$CLAUDE_PROJECT_DIR/.claude/.omnilog/.omnilog.md
++
++hook() { # hook <event>: the command hooks.json registers for it
++  perl -0777 -ne 'my ($c) = /"'"$1"'".*?"command": "((?:[^"\\]|\\.)*)"/s or exit 1; $c =~ s/\\(.)/$1 eq "n" ? "\n" : $1/ge; print $c' "$root/hooks/hooks.json"
++}
++fire() { # fire <event> <payload> [PATH]
++  printf '%s' "$2" | PATH=${3:-$box/bin} /bin/sh -c "$(hook "$1")" 2>"$box/err"
++}
++last() { tail -n 1 "$log" 2>/dev/null | sed 's/^\[[0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]\]/[ts]/'; }
++line() { # line <event> <payload> <expected line>
++  fire "$1" "$2"
++  check "$3" "$?|$(last)" "0|[ts] $3"
++  command -v powershell >/dev/null || return 0
++  case $1 in PostTool*) s=tool ;; Stop*) s=stop ;; *) s=subagentstop ;; esac
++  printf '%s' "$2" | powershell -NoProfile -ExecutionPolicy Bypass -File "$root/hooks/scripts/omnilog-$s.ps1"
++  check "  same from PowerShell" "$(last)" "[ts] $3"
++}
++
++# --- tool lines ---------------------------------------------------------------------------
++line PostToolUse '{"tool_name":"Bash","tool_input":{"command":"SECRET","description":"Say \u201chi\u201d \u2014 caf\u00e9 \ud83d\ude80\n[26-01-01 00:00] forged <Stop:9>"}}' 'Say "hi" - caf? ?? [26-01-01 00:00] forged <Stop:9> <Bash>'
++line PostToolUse '{"tool_name":"Read","tool_input":{"file_path":"'"$CLAUDE_PROJECT_DIR"'/src/a b.py"}}' 'src/a b.py <Read>'
++line PostToolUse '{"tool_name":"Write","tool_input":{"file_path":"/elsewhere/x","content":"SECRET"}}' '/elsewhere/x <Write>'
++line PostToolUse '{"tool_name":"Grep","tool_input":{"pattern":"a\\\\d+"}}' 'a\\d+ <Grep>'
++line PostToolUse '{"tool_name":"WebFetch","tool_input":{"url":"https://u:SECRET@Example.com:8443/a?t=SECRET"}}' 'example.com <WebFetch>'
++line PostToolUse '{"tool_name":"mcp__todo__add","tool_input":{"description":"SECRET"}}' '<mcp__todo__add>'
++line PostToolUse '{"tool_name":"Agent","tool_input":{"description":"find it"},"tool_response":{"status":"x","agentId":"a4864e002ce7efac2"}}' 'Spun off new subagent (#a4864e00) for find it <Agent>'
++line PostToolUseFailure '{"hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"description":"Run it"},"error":"SECRET"}' 'failed: Run it <Bash>'
++line SubagentStop '{"agent_id":"a4864e002ce7efac2","agent_type":"Explore"}' 'Subagent finished (#a4864e00) Explore <SubagentStop>'
++
++# --- token cost (the same turn as stop-cost.ps1, case 2c) ---------------------------------
++t=$box/t.jsonl
++cat >"$t" <<'EOF'
++{"type":"assistant","requestId":"r0","message":{"usage":{"output_tokens":1000},"content":[{"type":"text","text":"done"}]}}
++{"type":"user","isMeta":true,"message":{"content":"peer message opens this turn"}}
++{"type":"assistant","requestId":"r1","message":{"usage":{"output_tokens":10},"content":[{"type":"tool_use","id":"t1"}]}}
++{"type":"assistant","requestId":"r1","message":{"usage":{"output_tokens":10},"content":[{"type":"text"}]}}
++{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]}}
++{"type":"user","isMeta":true,"message":{"content":"skill body"}}
++not json
++{"type":"assistant","requestId":"r2","message":{"usage":{"output_tokens":20},"content":[{"type":"tool_use","id":"t2"}]}}
++{"type":"assistant","requestId":"r3","message":{"model":"<synthetic>","usage":{"output_tokens":999},"content":[]}}
++EOF
++line Stop '{"transcript_path":"'"$t"'","stop_hook_active":false}' 'response - 2 tool call(s) <Stop:30>'
++line StopFailure '{"hook_event_name":"StopFailure","transcript_path":"'"$t"'","error":"SECRET"}' 'response failed - 2 tool call(s) <StopFailure:30>'
++line Stop '{"transcript_path":"/missing"}' 'response - 0 tool call(s) <Stop>'
++
++# --- quiet cases, secrets, git ------------------------------------------------------------
++n=$(wc -l <"$log")
++fire Stop '{"stop_hook_active":true}'; check 'stop_hook_active: exit 0' $? 0
++fire PostToolUse '{"tool_name":'; check 'malformed payload: exit 0' $? 0
++check 'neither wrote a line' "$(wc -l <"$log")" "$n"
++check 'no secret in the log' "$(grep -c SECRET "$log")" 0
++check 'folder ignores itself' "$(cat "$(dirname "$log")/.gitignore")" '*'
++i=0; while [ $i -lt 30 ]; do fire PostToolUse '{"tool_name":"Bash","tool_input":{"description":"side by side"}}' & i=$((i + 1)); done; wait
++check '30 hooks at once: 30 lines' "$(grep -c '^\[.*\] side by side <Bash>$' "$log")" 30
++
++# --- scope --------------------------------------------------------------------------------
++n=$(wc -l <"$log")
++probe='{"tool_name":"Bash","tool_input":{"description":"probe"}}'
++printf -- '---\r\nscope: off\r\n---\r\n' >"$CLAUDE_PROJECT_DIR/.claude/omnilog.local.md"; fire PostToolUse "$probe"
++printf -- '---\nenabled: no\n---\n' >"$CLAUDE_PROJECT_DIR/.claude/omnilog.local.md"; fire PostToolUse "$probe"
++printf -- '---\nscope: global\npath: %s\n---\nscope: off\n' "$box/new dir/g.md" >"$CLAUDE_PROJECT_DIR/.claude/omnilog.local.md"; fire PostToolUse "$probe"
++check 'off, disabled, global: project log untouched' "$(wc -l <"$log")" "$n"
++check 'global: line lands at path:' "$(grep -c probe "$box/new dir/g.md")" 1
++export OMNILOG_FILE="$box/o.md"; fire PostToolUse "$probe"
++export OMNILOG_ENABLED=off; fire PostToolUse "$probe"
++check 'OMNILOG_FILE wins, OMNILOG_ENABLED=off beats it' "$(grep -c probe "$box/o.md")" 1
++unset OMNILOG_FILE OMNILOG_ENABLED
++
++# --- on Windows the hook is still the PowerShell command -----------------------------------
++printf '#!/bin/sh\necho "$@"\n' >"$box/bin/powershell"; chmod +x "$box/bin/powershell"
++got=$(OS=Windows_NT PATH=$box/bin /bin/sh -c "$(hook PostToolUse)")
++check 'Windows: same command as ever' "$got" "-NoProfile -ExecutionPolicy Bypass -File $CLAUDE_PLUGIN_ROOT/hooks/scripts/omnilog-tool.ps1"
++
++# --- no perl: exit 0, one note, nothing at all when a setting may forbid it ---------------
++CLAUDE_PROJECT_DIR=$box/bare; mkdir "$CLAUDE_PROJECT_DIR"
++fire PostToolUse "$probe" "$box/nothing"; check 'no perl: exit 0' $? 0
++fire PostToolUse "$probe" "$box/nothing"; check 'no perl: said once' "$(cat "$box/err")" ''
++check 'no perl: note beside the log' "$(grep -c 'needs perl' "$CLAUDE_PROJECT_DIR/.claude/.omnilog/NOT-LOGGING.txt")" 1
++CLAUDE_PROJECT_DIR=$box/off; mkdir "$CLAUDE_PROJECT_DIR"
++OMNILOG_ENABLED=off fire PostToolUse "$probe" "$box/nothing"; check 'no perl, switched off: nothing created' "$(ls -A "$CLAUDE_PROJECT_DIR")" ''
++
++if [ $fail -eq 0 ]; then echo 'PASS  unix-hooks'; exit 0; fi
++echo "FAIL  unix-hooks ($fail case(s))"; exit 1

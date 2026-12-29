@@ -1,0 +1,1 @@
+On a busy Windows machine, version 1.3.0 left the branch held in 8 of 16 sessions, and in 0 of 16 with this fix. The patch below is adapted to 1.4.0, which has the same fault
