@@ -50,12 +50,12 @@
     {
       "name": "omnilog",
       "description": "Append-only action log for Claude Code: hooks write one ASCII line to .claude/.omnilog/.omnilog.md per tool call, per response (with real token cost), and per subagent finish.",
-      "version": "1.1.0",
+      "version": "2.0.0",
       "source": {
         "source": "url",
         "url": "https://github.com/jagp/omnilog.git",
-        "ref": "v1.1.0",
-        "sha": "9a1e718c589ef9ebce8a5ccf1cc04b3e9e2067bb"
+        "ref": "v2.0.0",
+        "sha": "778545f070b18ffb7a75d94cb948c1bc3577579c"
       },
       "homepage": "https://github.com/jagp/omnilog"
     },

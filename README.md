@@ -14,7 +14,7 @@ The marketplace for my Claude Code plugins.
 | cc-gitflow-regulator | 1.4.0 | [jagp/cc-gitflow-regulator](https://github.com/jagp/cc-gitflow-regulator) |
 | claude-tui-dashboard | 1.1.0 | [jagp/claude-tui-dashboard](https://github.com/jagp/claude-tui-dashboard) |
 | knowledge-hub | 0.1.1 | [jagp/knowledge-hub](https://github.com/jagp/knowledge-hub) |
-| omnilog | 1.1.0 | [jagp/omnilog](https://github.com/jagp/omnilog) |
+| omnilog | 2.0.0 | [jagp/omnilog](https://github.com/jagp/omnilog) |
 | truename | 0.0.2 | [jagp/truename](https://github.com/jagp/truename) |
 | xray-mod | 2.0.0 | [jagp/xray-mod](https://github.com/jagp/xray-mod) |
 
