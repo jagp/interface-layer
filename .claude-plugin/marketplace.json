@@ -49,7 +49,7 @@
     },
     {
       "name": "omnilog",
-      "description": "Append-only action log for Claude Code: hooks write one ASCII line to .claude/.omnilog/.omnilog.md per tool call, per response (with real token cost), and per subagent finish.",
+      "description": "A trustworthy record of what a coding agent did: every action signed and chained, secrets removed, files before and after, and replay that ends with identical files. Windows, Mac and Linux.",
       "version": "2.0.0",
       "source": {
         "source": "url",
