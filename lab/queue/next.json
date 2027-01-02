@@ -1,5 +1,5 @@
 {
- "batch": "fixes-2",
+ "batch": "fixes-3",
  "systems": [
   "ubuntu-latest",
   "windows-latest",
@@ -7,60 +7,6 @@
  ],
  "timeout": 150,
  "machines": [
-  [
-   {
-    "name": "claude-eta",
-    "description": "Task duration tracker and estimator for Claude Code. Silently times every task, classifies it, and builds a local velocity profile. After 10 tasks of the same type, injects calibrated ETAs at the start of Claude's responses using your real project data. Detects repair loops by fingerprinting error content (not just count) and intervenes before tokens are wasted. Includes a hallucinated-estimate detector that corrects Claude's time claims inline. 100% local, zero telemetry, opt-in community baselines via Supabase.",
-    "source": {
-     "source": "url",
-     "url": "https://github.com/mmmprod/claude-eta.git",
-     "sha": "5448ae40b91386d0c4506e8ddffb98f5b62c6501"
-    },
-    "homepage": "https://github.com/mmmprod/claude-eta",
-    "_catalog": "claude-plugins-community"
-   }
-  ],
-  [
-   {
-    "name": "claude-eta",
-    "description": "Task duration tracker and estimator for Claude Code. Silently times every task, classifies it, and builds a local velocity profile. After 10 tasks of the same type, injects calibrated ETAs at the start of Claude's responses using your real project data. Detects repair loops by fingerprinting error content (not just count) and intervenes before tokens are wasted. Includes a hallucinated-estimate detector that corrects Claude's time claims inline. 100% local, zero telemetry, opt-in community baselines via Supabase.",
-    "source": {
-     "source": "url",
-     "url": "https://github.com/mmmprod/claude-eta.git",
-     "sha": "5448ae40b91386d0c4506e8ddffb98f5b62c6501"
-    },
-    "homepage": "https://github.com/mmmprod/claude-eta",
-    "_catalog": "claude-plugins-community",
-    "_patch": "claude-eta/eta-command.patch"
-   }
-  ],
-  [
-   {
-    "name": "gr0m-mem",
-    "description": "Zero-install persistent memory brain for Claude Code that stops the model from re-asking and re-deriving across sessions. Four MCP tools (mem_wakeup, mem_record_decision, mem_recall_decisions, mem_remember) plus Stop and PreCompact hooks automatically preserve context. SQLite FTS5 default backend requires no extras \u2014 pip install gr0m-mem and it works. ChromaDB + Ollama semantic retrieval available on the semantic branch. Includes temporal knowledge graph with mandatory as_of filtering, per-corpus isolation, and a loop-prevention protocol benchmarked at 100% in CI.",
-    "source": {
-     "source": "url",
-     "url": "https://github.com/MichaelAdamGroberman/gr0m_mem.git",
-     "sha": "79323ad4fa724c33f2d24b4233354ab023b7674b"
-    },
-    "homepage": "https://github.com/MichaelAdamGroberman/gr0m_mem",
-    "_catalog": "claude-plugins-community"
-   }
-  ],
-  [
-   {
-    "name": "gr0m-mem",
-    "description": "Zero-install persistent memory brain for Claude Code that stops the model from re-asking and re-deriving across sessions. Four MCP tools (mem_wakeup, mem_record_decision, mem_recall_decisions, mem_remember) plus Stop and PreCompact hooks automatically preserve context. SQLite FTS5 default backend requires no extras \u2014 pip install gr0m-mem and it works. ChromaDB + Ollama semantic retrieval available on the semantic branch. Includes temporal knowledge graph with mandatory as_of filtering, per-corpus isolation, and a loop-prevention protocol benchmarked at 100% in CI.",
-    "source": {
-     "source": "url",
-     "url": "https://github.com/MichaelAdamGroberman/gr0m_mem.git",
-     "sha": "79323ad4fa724c33f2d24b4233354ab023b7674b"
-    },
-    "homepage": "https://github.com/MichaelAdamGroberman/gr0m_mem",
-    "_catalog": "claude-plugins-community",
-    "_patch": "gr0m-mem/plugin-packages.patch"
-   }
-  ],
   [
    {
     "name": "avicenna",
@@ -88,6 +34,5 @@
     "_patch": "avicenna/mcp-version.patch"
    }
   ]
- ],
- "own_tests": true
+ ]
 }

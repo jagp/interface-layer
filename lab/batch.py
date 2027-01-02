@@ -11,6 +11,8 @@ import base64
 import gzip
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,8 +46,10 @@ def patched(spec, folder):
                     ["-C", str(checkout), "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str((HERE / "patches" / spec["_patch"]).resolve())]):
         subprocess.run(["git", *command], check=True, capture_output=True)
     # Commit it and install from that repository: Claude Code treats a git source differently from a
-    # folder (it installs packages named in a lock file only for the former).
-    for command in (["add", "-A"], ["-c", "user.name=lab", "-c", "user.email=lab@example.invalid", "commit", "-q", "-m", "patched"]):
+    # folder (it installs packages named in a lock file only for the former). Start a new history:
+    # git lets nobody clone in full from the one-commit copy fetched above.
+    shutil.rmtree(checkout / ".git", onerror=lambda remove, path, _: (os.chmod(path, 0o700), remove(path)))
+    for command in (["init", "-q", "-b", "main"], ["-c", "core.autocrlf=false", "add", "-A", "-f"], ["-c", "user.name=lab", "-c", "user.email=lab@example.invalid", "commit", "-q", "-m", "patched"]):
         subprocess.run(["git", "-C", str(checkout), *command], check=True, capture_output=True)
     sha = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     place = {k: v for k, v in source.items() if k in ("source", "path")}
