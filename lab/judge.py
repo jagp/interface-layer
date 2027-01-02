@@ -143,7 +143,11 @@ def judge(record):
         for event, count in fired.items():
             out["fired"][event] = out["fired"].get(event, 0) + count
     failures, out["untested"], out["servers_ok"] = judge_servers(main, record.get("asked"), bool(re.search(r"userConfig options? not yet set", (record.get("install") or {}).get("message") or "")))
-    later = set(judge_servers(sessions["compact"])[2]) if "compact" in sessions else set()
+    later = {s for name in ("compact", "again") if name in sessions for s in judge_servers(sessions[name])[2]}
+    for item in [u for u in out["untested"] if u["where"].removeprefix("tool server ") in later]:
+        out["untested"].remove(item)
+        out["servers_ok"].append(item["where"].removeprefix("tool server "))
+        out["notes"].append(f"{item['where']} misses Claude Code's 30 seconds on its first start and connects on the next")
     for item in [f for f in failures if f["where"].removeprefix("tool server ") in later]:
         failures.remove(item)                               # it set itself up during the first session
         out["servers_ok"].append(item["where"].removeprefix("tool server "))
