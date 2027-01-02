@@ -8,4 +8,8 @@
 
 The server command now also names Python 3.12. Without it `uvx` uses the newest Python it finds, even 3.14 or 3.15, although the project allows only 3.11 and 3.12.
 
-**Tested.** Pending.
+**Tested.** On fresh Windows, Mac and Linux machines with Claude Code 2.1.358:
+
+- The server stopped with this error before. It connects now.
+- The first start downloads many packages: 11 seconds on Linux, 29 on Mac, and over the 30 that Claude Code allows on Windows. There it connected on the next start, in 4 seconds.
+- Not tested: search quality, or anything that needs a model key.
