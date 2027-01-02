@@ -12,10 +12,10 @@ index 5e56f94..1fe80ee 100644
    },
    "hooks": {
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 8dfef6e..521eeda 100644
+index 8dfef6e..f5d6fb9 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
  
  ## [Unreleased]
  
@@ -23,6 +23,8 @@ index 8dfef6e..521eeda 100644
 +
 +- Plugin installs work without a separate `pip install gr0m-mem`: the MCP
 +  server and hooks run from an environment created on first start.
++- Python 3.14 and newer are accepted. The upper limit was for the `semantic`
++  branch.
 +
  ## [0.1.0] — 2026-04-08
  
@@ -68,6 +70,19 @@ index 85d6368..a2917a9 100755
 +fi
  
  exec "$PYTHON_BIN" -m gr0m_mem hook stop --session-id "$SESSION_ID" "$@"
+diff --git a/pyproject.toml b/pyproject.toml
+index d66355a..4b8799d 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@ version = "0.1.0"
+ description = "Zero-install persistent memory brain for Claude Code and Claude Desktop. Stops re-asking and re-deriving across sessions."
+ readme = "README.md"
+ license = { text = "MIT" }
+-requires-python = ">=3.9,<3.14"
++requires-python = ">=3.9"
+ authors = [
+     { name = "Michael Adam Groberman", email = "81723568+MichaelAdamGroberman@users.noreply.github.com" },
+ ]
 diff --git a/scripts/plugin_launch.py b/scripts/plugin_launch.py
 new file mode 100644
 index 0000000..7807f2d

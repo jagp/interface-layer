@@ -1,3 +1,16 @@
+diff --git a/.mcp.json b/.mcp.json
+index 880dfae..2ccb3e9 100644
+--- a/.mcp.json
++++ b/.mcp.json
+@@ -2,7 +2,7 @@
+   "mcpServers": {
+     "avicenna": {
+       "command": "uvx",
+-      "args": ["--from", "git+https://github.com/smrf1093/Avicenna.git", "avicenna", "serve"],
++      "args": ["--python", "3.12", "--from", "git+https://github.com/smrf1093/Avicenna.git", "avicenna", "serve"],
+       "env": {
+         "HUGGINGFACE_TOKENIZER": "sentence-transformers/all-MiniLM-L6-v2"
+       }
 diff --git a/pyproject.toml b/pyproject.toml
 index d897e38..7b2add6 100644
 --- a/pyproject.toml

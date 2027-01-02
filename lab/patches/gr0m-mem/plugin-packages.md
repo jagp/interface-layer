@@ -6,6 +6,8 @@
 
 **Fix.** The server now starts through `scripts/plugin_launch.py`. On first start it creates an environment in the plugin's data folder and installs the plugin there. The hooks use the same environment. If `gr0m-mem` is already installed with pip, that copy is used.
 
+The patch also drops the limit to Python below 3.14, which stops the install where `python3` is newer, as with Homebrew. The README says that limit is about the `semantic` branch only.
+
 **Limits.** Needs Python 3.10+ with `venv`, and a network connection once. If the first start takes too long, reconnect in `/mcp`.
 
 **Rebase.** Written against 0.1.0. Version 0.1.1 changed the hook scripts, but has the same fault.

@@ -1,5 +1,5 @@
 {
- "batch": "fixes-1",
+ "batch": "fixes-2",
  "systems": [
   "ubuntu-latest",
   "windows-latest",
@@ -88,5 +88,6 @@
     "_patch": "avicenna/mcp-version.patch"
    }
   ]
- ]
+ ],
+ "own_tests": true
 }

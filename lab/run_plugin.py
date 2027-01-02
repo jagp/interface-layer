@@ -354,6 +354,19 @@ def ask_server(settings, root, data, work, env):
     return {"exit": done["exit"], "timed_out": done["timed_out"], "ms": done["ms"], "answered": '"serverInfo"' in done["out"], "out": tail(done["out"]), "err": tail(done["err"])}
 
 
+def second_start(home, work, logs, env, timeout):
+    """A later session, for servers that answer when asked alone but missed Claude Code's 30 seconds.
+    Claude Code remembers the failure and skips them for a while; forget it, as reconnecting in /mcp does."""
+    (home / ".claude" / "mcp-needs-auth-cache.json").unlink(missing_ok=True)
+    script = fake_model.Script(steps_for(work))
+    script.before_first = lambda: wait_for_servers(logs / "again.log")
+    server, url = fake_model.serve(script)
+    try:
+        return session(fake_model.MAIN_MARK + " run the script", work, {**env, "ANTHROPIC_BASE_URL": url}, logs, "again", timeout)
+    finally:
+        server.shutdown()
+
+
 def run_one(spec, home, timeout=180):
     home, started = real_folder(home), time.time()
     work, logs = home / "project", home / "logs"
@@ -364,6 +377,8 @@ def run_one(spec, home, timeout=180):
     script = fake_model.Script(steps_for(work), [("Bash", {"command": "echo from-helper", "description": "Say hello"})])
     server, url = fake_model.serve(script)
     env = clean_env(home, url)
+    if spec.get("_instead_of"):                              # uv asks GitHub's API for the newest commit, past git's own settings
+        env["UV_NO_GITHUB_FAST_PATH"] = "1"
     version = run(["claude", "--version"], home, env, 60)
     record = {"plugin": spec["name"], "spec": {k: v for k, v in spec.items() if k != "_root"}, "os": {"Windows": "windows", "Darwin": "mac"}.get(platform.system(), "linux"),
               "machine": platform.platform(), "claude": version["out"].strip(), "started": int(started), "sessions": []}
@@ -388,6 +403,8 @@ def run_one(spec, home, timeout=180):
         if failed and root:
             record["asked"] = {name: ask_server(settings, Path(root), home / "asked" / name, work, env)
                                for name, settings in server_table(Path(root), spec).items() if name in failed and settings.get("command")}
+            if any(a["answered"] for a in record["asked"].values()):
+                record["sessions"].append(second_start(home, work, logs, env, timeout))
         own = [c for c in (main["init"] or {}).get("slash_commands") or [] if c.startswith(spec["name"] + ":")]
         own += [f"{spec['name']}:{s}" if ":" not in s else s for s in (main["init"] or {}).get("skills") or [] if s.startswith(spec["name"] + ":") and s not in own]
         record["commands"] = own

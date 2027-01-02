@@ -6,4 +6,6 @@
 
 **Fix.** Ask for `mcp` below version 2. Moving to the version 2 names can come later.
 
+The server command now also names Python 3.12. Without it `uvx` uses the newest Python it finds, even 3.14 or 3.15, although the project allows only 3.11 and 3.12.
+
 **Tested.** Pending.

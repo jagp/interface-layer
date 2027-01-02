@@ -4,5 +4,9 @@
                            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "plugins/claude-tui-dashboard/tests/handler.tests.ps1"]],
   "knowledge-hub": [["python", "-I", "-m", "unittest", "discover", "-s", "tests"]],
   "omnilog": [["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/run-all.ps1"]],
-  "xray-mod": [["claude", "plugin", "test", "plugins/xray-mod"]]
+  "xray-mod": [["claude", "plugin", "test", "plugins/xray-mod"]],
+  "claude-eta": [["node", "--test", "tests/plugin-package.test.js"]],
+  "gr0m-mem": [["uvx", "--python", "3.12", "--with-editable", ".[dev]", "pytest", "-q"],
+               ["uvx", "--python", "3.14", "--with-editable", ".[dev]", "pytest", "-q"],
+               ["uvx", "--python", "3.15", "--with-editable", ".[dev]", "pytest", "-q"]]
 }
