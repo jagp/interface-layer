@@ -1,0 +1,13 @@
+# Make the plugin install work without a separate pip install
+
+**What broke.** After the README's plugin install, the memory server does not start and the Stop and PreCompact hooks fail: `No module named gr0m_mem`. Seen on Linux and Windows.
+
+**Cause.** Claude Code copies the plugin but installs no Python packages. The server and hooks expect `gr0m_mem` in the user's `python3`.
+
+**Fix.** The server now starts through `scripts/plugin_launch.py`. On first start it creates an environment in the plugin's data folder and installs the plugin there. The hooks use the same environment. If `gr0m-mem` is already installed with pip, that copy is used.
+
+**Limits.** Needs Python 3.10+ with `venv`, and a network connection once. If the first start takes too long, reconnect in `/mcp`.
+
+**Rebase.** Written against 0.1.0. Version 0.1.1 changed the hook scripts, but has the same fault.
+
+**Tested.** Pending.

@@ -1,0 +1,30 @@
+diff --git a/commands/eta.md b/commands/eta.md
+index 1b39487..e4c8d7f 100644
+--- a/commands/eta.md
++++ b/commands/eta.md
+@@ -5,6 +5,6 @@ allowed-tools: Bash
+ disable-model-invocation: true
+ ---
+ 
+-!`node "${CLAUDE_PLUGIN_ROOT:?CLAUDE_PLUGIN_ROOT is not set}/dist/cli/eta.js" $ARGUMENTS "$(pwd)"`
++!`node "${CLAUDE_PLUGIN_ROOT}/dist/cli/eta.js" $ARGUMENTS "$(pwd)"`
+ 
+ The block above is the live output of the claude-eta CLI. Display it to the user exactly as printed — do not interpret, summarize, paraphrase, or add any commentary. Output the text and stop.
+diff --git a/tests/plugin-package.test.js b/tests/plugin-package.test.js
+index fd07c89..2fe9073 100644
+--- a/tests/plugin-package.test.js
++++ b/tests/plugin-package.test.js
+@@ -90,6 +90,13 @@ describe('plugin packaging', { skip: !HAS_GIT ? 'requires .git directory' : fals
+     }
+   });
+ 
++  it('uses only the plain plugin root placeholder in commands', () => {
++    // Claude Code fills in ${CLAUDE_PLUGIN_ROOT} and nothing else, e.g. not ${CLAUDE_PLUGIN_ROOT:?...}
++    const command = fs.readFileSync(path.join(REPO_ROOT, 'commands/eta.md'), 'utf8');
++    assert.match(command, /\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/cli\/eta\.js/);
++    assert.doesNotMatch(command, /\$\{CLAUDE_PLUGIN_ROOT[^}]/);
++  });
++
+   it('uses tighter timeouts on hot-path hooks', () => {
+     const timeouts = getHookTimeouts();
+ 

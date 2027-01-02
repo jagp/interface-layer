@@ -1,0 +1,141 @@
+diff --git a/.claude-plugin/plugin.json b/.claude-plugin/plugin.json
+index 5e56f94..1fe80ee 100644
+--- a/.claude-plugin/plugin.json
++++ b/.claude-plugin/plugin.json
+@@ -7,7 +7,7 @@
+   "mcpServers": {
+     "gr0m_mem": {
+       "command": "python3",
+-      "args": ["-m", "gr0m_mem.mcp_server"]
++      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/plugin_launch.py"]
+     }
+   },
+   "hooks": {
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8dfef6e..521eeda 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ ## [Unreleased]
+ 
++### Fixed
++
++- Plugin installs work without a separate `pip install gr0m-mem`: the MCP
++  server and hooks run from an environment created on first start.
++
+ ## [0.1.0] — 2026-04-08
+ 
+ First public alpha. Ships the minimum viable loop-prevention core and
+diff --git a/README.md b/README.md
+index 70cd459..f34e549 100644
+--- a/README.md
++++ b/README.md
+@@ -83,6 +83,8 @@ claude plugin install --scope user gr0m_mem
+ 
+ The plugin registers the MCP server plus the Stop / PreCompact hooks in one step.
+ 
++On first start it installs its Python packages into its own environment (needs `python3` 3.10+ with `venv`; on Debian and Ubuntu: `sudo apt install python3-venv`). If `/mcp` shows `gr0m_mem` as failed after that first start, reconnect it there once.
++
+ ### From PyPI
+ 
+ ```bash
+diff --git a/gr0m_mem/hooks/precompact_hook.sh b/gr0m_mem/hooks/precompact_hook.sh
+index 51bd2d5..77c9c55 100755
+--- a/gr0m_mem/hooks/precompact_hook.sh
++++ b/gr0m_mem/hooks/precompact_hook.sh
+@@ -20,5 +20,9 @@ fi
+ export GR0M_MEM_SESSION_ID="$SESSION_ID"
+ 
+ PYTHON_BIN="${GR0M_MEM_PYTHON:-python3}"
++# Installed as a plugin: use the environment scripts/plugin_launch.py made.
++if [ -z "${GR0M_MEM_PYTHON:-}" ] && [ -f "${CLAUDE_PLUGIN_DATA:-}/python-path" ]; then
++    PYTHON_BIN="$(cat "$CLAUDE_PLUGIN_DATA/python-path")"
++fi
+ 
+ exec "$PYTHON_BIN" -m gr0m_mem hook precompact --session-id "$SESSION_ID" "$@"
+diff --git a/gr0m_mem/hooks/save_hook.sh b/gr0m_mem/hooks/save_hook.sh
+index 85d6368..a2917a9 100755
+--- a/gr0m_mem/hooks/save_hook.sh
++++ b/gr0m_mem/hooks/save_hook.sh
+@@ -22,5 +22,9 @@ fi
+ export GR0M_MEM_SESSION_ID="$SESSION_ID"
+ 
+ PYTHON_BIN="${GR0M_MEM_PYTHON:-python3}"
++# Installed as a plugin: use the environment scripts/plugin_launch.py made.
++if [ -z "${GR0M_MEM_PYTHON:-}" ] && [ -f "${CLAUDE_PLUGIN_DATA:-}/python-path" ]; then
++    PYTHON_BIN="$(cat "$CLAUDE_PLUGIN_DATA/python-path")"
++fi
+ 
+ exec "$PYTHON_BIN" -m gr0m_mem hook stop --session-id "$SESSION_ID" "$@"
+diff --git a/scripts/plugin_launch.py b/scripts/plugin_launch.py
+new file mode 100644
+index 0000000..7807f2d
+--- /dev/null
++++ b/scripts/plugin_launch.py
+@@ -0,0 +1,65 @@
++"""Start the MCP server for the Claude Code plugin.
++
++``claude plugin install`` copies this repository but installs no Python
++packages. On first start this script creates a virtual environment in the
++plugin's data directory, installs the plugin and its dependencies there, and
++runs the server from it. If ``gr0m_mem`` is already installed for this
++Python, that installation is used and nothing is created.
++
++Everything except the MCP protocol goes to stderr. Standard library only.
++"""
++
++from __future__ import annotations
++
++import importlib.util
++import json
++import os
++import subprocess
++import sys
++from pathlib import Path
++
++SERVER = "gr0m_mem.mcp_server"
++ROOT = Path(__file__).resolve().parent.parent
++
++
++def _plugin_python() -> str:
++    """Path of the environment's Python, creating the environment if needed."""
++    manifest = (ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
++    data = Path(os.environ["CLAUDE_PLUGIN_DATA"])
++    venv = data / f"venv-{json.loads(manifest)['version']}"
++    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
++
++    # Written last, so an interrupted install is repeated. The hooks read it too.
++    ready = data / "python-path"
++    if ready.is_file() and ready.read_text(encoding="utf-8") == str(python) and python.exists():
++        return str(python)
++
++    print("gr0m_mem: first start, installing Python packages", file=sys.stderr)
++    data.mkdir(parents=True, exist_ok=True)
++    for command in (
++        [sys.executable, "-m", "venv", str(venv)],
++        [str(python), "-m", "pip", "install", "--quiet", str(ROOT)],
++    ):
++        subprocess.run(command, check=True, cwd=data, stdin=subprocess.DEVNULL, stdout=sys.stderr)
++    ready.write_text(str(python), encoding="utf-8")
++    return str(python)
++
++
++def main() -> int:
++    if importlib.util.find_spec("gr0m_mem"):
++        python = sys.executable
++    else:
++        try:
++            python = _plugin_python()
++        except subprocess.CalledProcessError as e:
++            print(f"gr0m_mem: setup failed ({e}). Python 3.10+ with venv is needed;", file=sys.stderr)
++            print("gr0m_mem: or run `pip install gr0m-mem` for this python3.", file=sys.stderr)
++            return 1
++    command = [python, "-m", SERVER]
++    if os.name == "nt":
++        return subprocess.call(command)
++    os.execv(python, command)
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())

@@ -5,6 +5,7 @@ name: lab
 
 on:
   push:
+    branches-ignore: [main]   # merging a finished batch must not run it again
     paths: ["lab/queue/next.json"]
 
 permissions:
